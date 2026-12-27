@@ -58,9 +58,17 @@ func Generate(prog *ast.Program) (string, error) {
 	out.WriteString("#include <stdio.h>\n")
 	out.WriteString("#include <stdint.h>\n")
 	out.WriteString("#include <stdlib.h>\n")
+	out.WriteString("#include <string.h>\n")
 	out.WriteString("#include <unistd.h>\n")
 	out.WriteString(g.headers.String())
 	out.WriteString("\n")
+	out.WriteString("static const char* ly_str_concat(const char* a, const char* b) {\n")
+	out.WriteString("    size_t la = strlen(a), lb = strlen(b);\n")
+	out.WriteString("    char* res = (char*)malloc(la + lb + 1);\n")
+	out.WriteString("    memcpy(res, a, la);\n")
+	out.WriteString("    memcpy(res + la, b, lb + 1);\n")
+	out.WriteString("    return res;\n")
+	out.WriteString("}\n\n")
 	out.WriteString(g.types.String())
 	out.WriteString(g.funcs.String())
 	out.WriteString("int main(void) {\n")
@@ -349,6 +357,9 @@ func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
 		right, rType, err := g.emitExpr(e.Right)
 		if err != nil {
 			return "", "", err
+		}
+		if lType == "str" && rType == "str" && e.Operator == "+" {
+			return fmt.Sprintf("ly_str_concat(%s, %s)", left, right), "str", nil
 		}
 		if lType != rType {
 			return "", "", fmt.Errorf("type mismatch: cannot apply %s to %s and %s", e.Operator, lType, rType)

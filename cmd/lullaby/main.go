@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,13 +13,8 @@ import (
 	"lullaby/internal/parser"
 )
 
-func compileToBinary(srcPath, outBin string, extraFlags []string) error {
-	src, err := os.ReadFile(srcPath)
-	if err != nil {
-		return err
-	}
-
-	p := parser.New(lexer.New(string(src)))
+func compileSourceToBinary(src, outBin string, extraFlags []string) error {
+	p := parser.New(lexer.New(src))
 	prog := p.ParseProgram()
 	if len(p.Errors) > 0 {
 		return fmt.Errorf("parse error:\n  %s", strings.Join(p.Errors, "\n  "))
@@ -47,9 +43,65 @@ func compileToBinary(srcPath, outBin string, extraFlags []string) error {
 	return cmd.Run()
 }
 
+func runRepl() {
+	fmt.Println("Lullaby REPL (type 'exit' to quit, 'reset' to clear state)")
+	scanner := bufio.NewScanner(os.Stdin)
+	var history []string
+
+	for {
+		fmt.Print("ly> ")
+		if !scanner.Scan() {
+			break
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if line == "exit" || line == "quit" {
+			break
+		}
+		if line == "reset" {
+			history = nil
+			fmt.Println("State cleared.")
+			continue
+		}
+
+		// Keep declarations/assignments in session history; run print/exprs once
+		isPersistent := strings.HasPrefix(line, "let ") ||
+			strings.HasPrefix(line, "fn ") ||
+			strings.HasPrefix(line, "struct ") ||
+			strings.HasPrefix(line, "import_c ") ||
+			strings.HasPrefix(line, "extern ") ||
+			(strings.Contains(line, "=") && !strings.Contains(line, "=="))
+
+		candidate := strings.Join(append(append([]string{}, history...), line), "\n")
+		tmpBin := filepath.Join(os.TempDir(), "lullaby-repl-bin")
+		if err := compileSourceToBinary(candidate, tmpBin, nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			continue
+		}
+
+		if isPersistent {
+			history = append(history, line)
+		} else {
+			cmd := exec.Command(tmpBin)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			_ = cmd.Run()
+		}
+		_ = os.Remove(tmpBin)
+	}
+}
+
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "repl" {
+		runRepl()
+		return
+	}
+
 	if len(os.Args) < 3 {
 		fmt.Println("usage:")
+		fmt.Println("  lullaby repl")
 		fmt.Println("  lullaby run <file.ly> [clang-flags...]")
 		fmt.Println("  lullaby build <file.ly> [-o output] [clang-flags...]")
 		os.Exit(1)
@@ -59,11 +111,18 @@ func main() {
 	srcFile := os.Args[2]
 	rest := os.Args[3:]
 
+	srcBytes, err := os.ReadFile(srcFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	src := string(srcBytes)
+
 	switch subcmd {
 	case "run":
 		tmpBin := filepath.Join(os.TempDir(), "lullaby-run-bin")
 		defer os.Remove(tmpBin)
-		if err := compileToBinary(srcFile, tmpBin, rest); err != nil {
+		if err := compileSourceToBinary(src, tmpBin, rest); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -86,14 +145,14 @@ func main() {
 				flags = append(flags, rest[i])
 			}
 		}
-		if err := compileToBinary(srcFile, outBin, flags); err != nil {
+		if err := compileSourceToBinary(src, outBin, flags); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		fmt.Printf("Built ./%s\n", outBin)
 
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (use 'run' or 'build')\n", subcmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (use 'repl', 'run', or 'build')\n", subcmd)
 		os.Exit(1)
 	}
 }
