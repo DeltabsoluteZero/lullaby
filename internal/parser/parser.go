@@ -17,7 +17,7 @@ const (
 	PRODUCT     // * or /
 	PREFIX      // -X or !X
 	CALL        // myFunction(X)
-	INDEX       // array[index]
+	INDEX       // array[index] or obj.field
 )
 
 var precedences = map[lexer.TokenType]int{
@@ -31,17 +31,22 @@ var precedences = map[lexer.TokenType]int{
 	lexer.ASTERISK: PRODUCT,
 	lexer.LPAREN:   CALL,
 	lexer.LBRACKET: INDEX,
+	lexer.DOT:      INDEX,
 }
 
 type Parser struct {
-	l      *lexer.Lexer
-	cur    lexer.Token
-	peek   lexer.Token
-	Errors []string
+	l           *lexer.Lexer
+	cur         lexer.Token
+	peek        lexer.Token
+	structNames map[string]bool
+	Errors      []string
 }
 
 func New(l *lexer.Lexer) *Parser {
-	p := &Parser{l: l}
+	p := &Parser{
+		l:           l,
+		structNames: make(map[string]bool),
+	}
 	p.nextToken()
 	p.nextToken()
 	return p
@@ -66,6 +71,8 @@ func (p *Parser) ParseProgram() *ast.Program {
 
 func (p *Parser) parseStatement() ast.Statement {
 	switch p.cur.Type {
+	case lexer.STRUCT:
+		return p.parseStructStmt()
 	case lexer.LET:
 		return p.parseLetStmt()
 	case lexer.IDENT:
@@ -74,6 +81,9 @@ func (p *Parser) parseStatement() ast.Statement {
 		}
 		if p.peek.Type == lexer.LBRACKET {
 			return p.parseIdentBracketStmt()
+		}
+		if p.peek.Type == lexer.DOT {
+			return p.parseIdentDotStmt()
 		}
 		return p.parseExprStmt()
 	case lexer.PRINT:
@@ -95,6 +105,62 @@ func (p *Parser) parseStatement() ast.Statement {
 	}
 }
 
+func (p *Parser) parseStructStmt() *ast.StructStmt {
+	if !p.expectPeek(lexer.IDENT) {
+		return nil
+	}
+	name := p.cur.Literal
+	p.structNames[name] = true
+
+	if !p.expectPeek(lexer.LBRACE) {
+		return nil
+	}
+
+	var fields []string
+	for p.peek.Type != lexer.RBRACE && p.peek.Type != lexer.EOF {
+		if !p.expectPeek(lexer.IDENT) {
+			return nil
+		}
+		fields = append(fields, p.cur.Literal)
+		if p.peek.Type == lexer.COMMA || p.peek.Type == lexer.SEMICOLON {
+			p.nextToken()
+		}
+	}
+
+	if !p.expectPeek(lexer.RBRACE) {
+		return nil
+	}
+	if p.peek.Type == lexer.SEMICOLON {
+		p.nextToken()
+	}
+	return &ast.StructStmt{Name: name, Fields: fields}
+}
+
+func (p *Parser) parseIdentDotStmt() ast.Statement {
+	objName := p.cur.Literal
+	p.nextToken() // '.'
+	if !p.expectPeek(lexer.IDENT) {
+		return nil
+	}
+	fieldName := p.cur.Literal
+
+	if p.peek.Type == lexer.ASSIGN {
+		p.nextToken() // '='
+		p.nextToken() // value start
+		val := p.parseExpression(LOWEST)
+		if p.peek.Type == lexer.SEMICOLON {
+			p.nextToken()
+		}
+		return &ast.FieldAssignStmt{Object: objName, Field: fieldName, Value: val}
+	}
+
+	expr := &ast.FieldExpr{Left: &ast.IdentExpr{Value: objName}, Field: fieldName}
+	if p.peek.Type == lexer.SEMICOLON {
+		p.nextToken()
+	}
+	return &ast.ExprStmt{Expr: expr}
+}
+
 func (p *Parser) parseIdentBracketStmt() ast.Statement {
 	name := p.cur.Literal
 	p.nextToken() // '['
@@ -112,7 +178,6 @@ func (p *Parser) parseIdentBracketStmt() ast.Statement {
 		}
 		return &ast.IndexAssignStmt{Name: name, Index: idx, Value: val}
 	}
-	// Otherwise it's a standalone index expression statement
 	expr := &ast.IndexExpr{Left: &ast.IdentExpr{Value: name}, Index: idx}
 	if p.peek.Type == lexer.SEMICOLON {
 		p.nextToken()
@@ -190,25 +255,43 @@ func (p *Parser) parseReturnStmt() *ast.ReturnStmt {
 	return &ast.ReturnStmt{Value: val}
 }
 
-func (p *Parser) parseFnParams() ([]string, bool) {
-	var params []string
+func (p *Parser) parseOneParam() (ast.Param, bool) {
+	if p.cur.Type != lexer.IDENT {
+		p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected parameter name, got %s", p.cur.Line, p.cur.Type))
+		return ast.Param{}, false
+	}
+	param := ast.Param{Name: p.cur.Literal, Type: "int"}
+	if p.peek.Type == lexer.COLON {
+		p.nextToken() // ':'
+		if !p.expectPeek(lexer.IDENT) {
+			return ast.Param{}, false
+		}
+		param.Type = p.cur.Literal
+	}
+	return param, true
+}
+
+func (p *Parser) parseFnParams() ([]ast.Param, bool) {
+	var params []ast.Param
 	if p.peek.Type == lexer.RPAREN {
 		p.nextToken()
 		return params, true
 	}
 	p.nextToken()
-	if p.cur.Type != lexer.IDENT {
-		p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected parameter name, got %s", p.cur.Line, p.cur.Type))
+	param, ok := p.parseOneParam()
+	if !ok {
 		return nil, false
 	}
-	params = append(params, p.cur.Literal)
+	params = append(params, param)
 
 	for p.peek.Type == lexer.COMMA {
 		p.nextToken()
-		if !p.expectPeek(lexer.IDENT) {
+		p.nextToken()
+		param, ok := p.parseOneParam()
+		if !ok {
 			return nil, false
 		}
-		params = append(params, p.cur.Literal)
+		params = append(params, param)
 	}
 
 	if !p.expectPeek(lexer.RPAREN) {
@@ -340,6 +423,9 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 func (p *Parser) parsePrefix() ast.Expression {
 	switch p.cur.Type {
 	case lexer.IDENT:
+		if p.peek.Type == lexer.LBRACE && p.structNames[p.cur.Literal] {
+			return p.parseStructLitExpr()
+		}
 		return &ast.IdentExpr{Value: p.cur.Literal}
 	case lexer.INT:
 		v, err := strconv.ParseInt(p.cur.Literal, 10, 64)
@@ -369,78 +455,101 @@ func (p *Parser) parsePrefix() ast.Expression {
 	}
 }
 
+func (p *Parser) parseStructLitExpr() *ast.StructLitExpr {
+	typeName := p.cur.Literal
+	p.nextToken() // '{'
+
+	var fields []ast.StructFieldInit
+	for p.peek.Type != lexer.RBRACE && p.peek.Type != lexer.EOF {
+		if !p.expectPeek(lexer.IDENT) {
+			return nil
+		}
+		fname := p.cur.Literal
+		if !p.expectPeek(lexer.COLON) {
+return nil
+}
+p.nextToken()
+val := p.parseExpression(LOWEST)
+fields = append(fields, ast.StructFieldInit{Name: fname, Value: val})
+if p.peek.Type == lexer.COMMA {
+p.nextToken()
+}
+}
+if !p.expectPeek(lexer.RBRACE) {
+return nil
+}
+return &ast.StructLitExpr{TypeName: typeName, Fields: fields}
+}
 func (p *Parser) parseExprList(end lexer.TokenType) []ast.Expression {
-	var list []ast.Expression
-	if p.peek.Type == end {
-		p.nextToken()
-		return list
-	}
-	p.nextToken()
-	list = append(list, p.parseExpression(LOWEST))
-
-	for p.peek.Type == lexer.COMMA {
-		p.nextToken()
-		p.nextToken()
-		list = append(list, p.parseExpression(LOWEST))
-	}
-
-	if !p.expectPeek(end) {
-		return nil
-	}
-	return list
+var list []ast.Expression
+if p.peek.Type == end {
+p.nextToken()
+return list
 }
-
+p.nextToken()
+list = append(list, p.parseExpression(LOWEST))
+for p.peek.Type == lexer.COMMA {
+p.nextToken()
+p.nextToken()
+list = append(list, p.parseExpression(LOWEST))
+}
+if !p.expectPeek(end) {
+return nil
+}
+return list
+}
 func (p *Parser) parseInfix(left ast.Expression) ast.Expression {
-	if p.cur.Type == lexer.LPAREN {
-		ident, ok := left.(*ast.IdentExpr)
-		if !ok {
-			p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected function name before '('", p.cur.Line))
-			return nil
-		}
-		return &ast.CallExpr{
-			Function: ident.Value,
-			Args:     p.parseExprList(lexer.RPAREN),
-		}
-	}
-
-	if p.cur.Type == lexer.LBRACKET {
-		p.nextToken()
-		idx := p.parseExpression(LOWEST)
-		if !p.expectPeek(lexer.RBRACKET) {
-			return nil
-		}
-		return &ast.IndexExpr{Left: left, Index: idx}
-	}
-
-	op := p.cur.Literal
-	prec := p.curPrecedence()
-	p.nextToken()
-	return &ast.InfixExpr{
-		Left:     left,
-		Operator: op,
-		Right:    p.parseExpression(prec),
-	}
+if p.cur.Type == lexer.LPAREN {
+ident, ok := left.(*ast.IdentExpr)
+if !ok {
+p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected function name before '('", p.cur.Line))
+return nil
 }
-
+return &ast.CallExpr{
+Function: ident.Value,
+Args:     p.parseExprList(lexer.RPAREN),
+}
+}
+if p.cur.Type == lexer.LBRACKET {
+p.nextToken()
+idx := p.parseExpression(LOWEST)
+if !p.expectPeek(lexer.RBRACKET) {
+return nil
+}
+return &ast.IndexExpr{Left: left, Index: idx}
+}
+if p.cur.Type == lexer.DOT {
+if !p.expectPeek(lexer.IDENT) {
+return nil
+}
+return &ast.FieldExpr{Left: left, Field: p.cur.Literal}
+}
+op := p.cur.Literal
+prec := p.curPrecedence()
+p.nextToken()
+return &ast.InfixExpr{
+Left:     left,
+Operator: op,
+Right:    p.parseExpression(prec),
+}
+}
 func (p *Parser) expectPeek(t lexer.TokenType) bool {
-	if p.peek.Type == t {
-		p.nextToken()
-		return true
-	}
-	p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected %s, got %s", p.peek.Line, t, p.peek.Type))
-	return false
+if p.peek.Type == t {
+p.nextToken()
+return true
 }
-
+p.Errors = append(p.Errors, fmt.Sprintf("line %d: expected %s, got %s", p.peek.Line, t, p.peek.Type))
+return false
+}
 func (p *Parser) peekPrecedence() int {
-	if p, ok := precedences[p.peek.Type]; ok {
-		return p
-	}
-	return LOWEST
+if p, ok := precedences[p.peek.Type]; ok {
+return p
 }
-
+return LOWEST
+}
 func (p *Parser) curPrecedence() int {
-	if p, ok := precedences[p.cur.Type]; ok {
-		return p
-	}
-	return LOWEST
+if p, ok := precedences[p.cur.Type]; ok {
+return p
+}
+return LOWEST
 }

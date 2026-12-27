@@ -25,6 +25,8 @@ const (
 
 	COMMA     TokenType = ","
 	SEMICOLON TokenType = ";"
+	COLON     TokenType = ":"
+	DOT       TokenType = "."
 	LPAREN    TokenType = "("
 	RPAREN    TokenType = ")"
 	LBRACE    TokenType = "{"
@@ -41,6 +43,7 @@ const (
 	WHILE    TokenType = "WHILE"
 	EXTERN   TokenType = "EXTERN"
 	IMPORT_C TokenType = "IMPORT_C"
+	STRUCT   TokenType = "STRUCT"
 )
 
 type Token struct {
@@ -59,6 +62,7 @@ var keywords = map[string]TokenType{
 	"while":    WHILE,
 	"extern":   EXTERN,
 	"import_c": IMPORT_C,
+	"struct":   STRUCT,
 }
 
 type Lexer struct {
@@ -131,6 +135,10 @@ func (l *Lexer) NextToken() Token {
 		tok = newToken(COMMA, l.ch, l.line)
 	case ';':
 		tok = newToken(SEMICOLON, l.ch, l.line)
+	case ':':
+		tok = newToken(COLON, l.ch, l.line)
+	case '.':
+		tok = newToken(DOT, l.ch, l.line)
 	case '(':
 		tok = newToken(LPAREN, l.ch, l.line)
 	case ')':

@@ -9,16 +9,19 @@ import (
 
 type Generator struct {
 	headers strings.Builder
+	types   strings.Builder
 	funcs   strings.Builder
 	main    strings.Builder
-	vars    map[string]string // "int", "str", "arr"
+	vars    map[string]string
+	structs map[string]bool
 	depth   int
 }
 
 func Generate(prog *ast.Program) (string, error) {
 	g := &Generator{
-		vars:  make(map[string]string),
-		depth: 1,
+		vars:    make(map[string]string),
+		structs: make(map[string]bool),
+		depth:   1,
 	}
 
 	var mainStmts []ast.Statement
@@ -30,6 +33,8 @@ func Generate(prog *ast.Program) (string, error) {
 			} else {
 				fmt.Fprintf(&g.headers, "#include %q\n", s.Header)
 			}
+		case *ast.StructStmt:
+			g.emitStruct(s)
 		case *ast.ExternFnStmt:
 			fmt.Fprintf(&g.funcs, "// extern %s\n", s.Name)
 		case *ast.FnStmt:
@@ -56,6 +61,7 @@ func Generate(prog *ast.Program) (string, error) {
 	out.WriteString("#include <unistd.h>\n")
 	out.WriteString(g.headers.String())
 	out.WriteString("\n")
+	out.WriteString(g.types.String())
 	out.WriteString(g.funcs.String())
 	out.WriteString("int main(void) {\n")
 	out.WriteString(g.main.String())
@@ -74,14 +80,34 @@ func stripOuterParens(s string) string {
 	return s
 }
 
+func (g *Generator) cTypeFor(t string) string {
+	switch t {
+	case "str":
+		return "const char*"
+	case "int":
+		return "int64_t"
+	default:
+		return t
+	}
+}
+
+func (g *Generator) emitStruct(s *ast.StructStmt) {
+	g.structs[s.Name] = true
+	fmt.Fprintf(&g.types, "typedef struct {\n")
+	for _, f := range s.Fields {
+		fmt.Fprintf(&g.types, "    int64_t %s;\n", f)
+	}
+	fmt.Fprintf(&g.types, "} %s;\n\n", s.Name)
+}
+
 func (g *Generator) emitFn(s *ast.FnStmt) error {
 	savedVars := g.vars
 	g.vars = make(map[string]string)
 
 	var params []string
 	for _, p := range s.Params {
-		g.vars[p] = "int"
-		params = append(params, "int64_t "+p)
+		g.vars[p.Name] = p.Type
+		params = append(params, g.cTypeFor(p.Type)+" "+p.Name)
 	}
 	paramList := "void"
 	if len(params) > 0 {
@@ -124,11 +150,7 @@ func (g *Generator) emitStmt(buf *strings.Builder, stmt ast.Statement) error {
 			return err
 		}
 		g.vars[s.Name] = typ
-		cType := "int64_t"
-		if typ == "str" {
-			cType = "const char*"
-		}
-		fmt.Fprintf(buf, "%s%s %s = %s;\n", g.indent(), cType, s.Name, exprC)
+		fmt.Fprintf(buf, "%s%s %s = %s;\n", g.indent(), g.cTypeFor(typ), s.Name, exprC)
 
 	case *ast.AssignStmt:
 		expectedType, ok := g.vars[s.Name]
@@ -143,6 +165,17 @@ func (g *Generator) emitStmt(buf *strings.Builder, stmt ast.Statement) error {
 			return fmt.Errorf("type mismatch assigning %s to %s (%s)", typ, s.Name, expectedType)
 		}
 		fmt.Fprintf(buf, "%s%s = %s;\n", g.indent(), s.Name, exprC)
+
+	case *ast.FieldAssignStmt:
+		objType, ok := g.vars[s.Object]
+		if !ok || !g.structs[objType] {
+			return fmt.Errorf("%s is not a struct", s.Object)
+		}
+		valC, _, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%s%s.%s = %s;\n", g.indent(), s.Object, s.Field, valC)
 
 	case *ast.IndexAssignStmt:
 		if g.vars[s.Name] != "arr" {
@@ -246,6 +279,30 @@ func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
 			return "", "", fmt.Errorf("undefined variable: %s", e.Value)
 		}
 		return e.Value, typ, nil
+
+	case *ast.StructLitExpr:
+		if !g.structs[e.TypeName] {
+			return "", "", fmt.Errorf("unknown struct type: %s", e.TypeName)
+		}
+		var inits []string
+		for _, f := range e.Fields {
+			vc, _, err := g.emitExpr(f.Value)
+			if err != nil {
+				return "", "", err
+			}
+			inits = append(inits, fmt.Sprintf(".%s = %s", f.Name, vc))
+		}
+		return fmt.Sprintf("(%s){%s}", e.TypeName, strings.Join(inits, ", ")), e.TypeName, nil
+
+	case *ast.FieldExpr:
+		leftC, lType, err := g.emitExpr(e.Left)
+		if err != nil {
+			return "", "", err
+		}
+		if !g.structs[lType] {
+			return "", "", fmt.Errorf("cannot access field %s on non-struct %s", e.Field, leftC)
+		}
+		return fmt.Sprintf("%s.%s", leftC, e.Field), "int", nil
 
 	case *ast.IndexExpr:
 		leftC, lType, err := g.emitExpr(e.Left)
