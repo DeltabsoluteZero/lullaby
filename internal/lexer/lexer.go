@@ -44,6 +44,7 @@ const (
 	EXTERN   TokenType = "EXTERN"
 	IMPORT_C TokenType = "IMPORT_C"
 	STRUCT   TokenType = "STRUCT"
+	FOR      TokenType = "FOR"
 )
 
 type Token struct {
@@ -63,6 +64,7 @@ var keywords = map[string]TokenType{
 	"extern":   EXTERN,
 	"import_c": IMPORT_C,
 	"struct":   STRUCT,
+	"for":      FOR,
 }
 
 type Lexer struct {

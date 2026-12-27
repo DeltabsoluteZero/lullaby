@@ -92,6 +92,8 @@ func (p *Parser) parseStatement() ast.Statement {
 		return p.parseIfStmt()
 	case lexer.WHILE:
 		return p.parseWhileStmt()
+	case lexer.FOR:
+		return p.parseForStmt()
 	case lexer.FN:
 		return p.parseFnStmt()
 	case lexer.EXTERN:
@@ -367,10 +369,16 @@ func (p *Parser) parseIfStmt() *ast.IfStmt {
 
 	if p.peek.Type == lexer.ELSE {
 		p.nextToken()
-		if !p.expectPeek(lexer.LBRACE) {
-			return nil
+		if p.peek.Type == lexer.IF {
+			p.nextToken()
+			nestedIf := p.parseIfStmt()
+			stmt.Alternative = &ast.BlockStmt{Statements: []ast.Statement{nestedIf}}
+		} else {
+			if !p.expectPeek(lexer.LBRACE) {
+				return nil
+			}
+			stmt.Alternative = p.parseBlockStmt()
 		}
-		stmt.Alternative = p.parseBlockStmt()
 	}
 	return stmt
 }
@@ -552,4 +560,31 @@ if p, ok := precedences[p.cur.Type]; ok {
 return p
 }
 return LOWEST
+}
+
+func (p *Parser) parseForStmt() *ast.ForStmt {
+	if !p.expectPeek(lexer.LPAREN) {
+		return nil
+	}
+	p.nextToken()
+	init := p.parseStatement()
+	p.nextToken()
+	cond := p.parseExpression(LOWEST)
+	if !p.expectPeek(lexer.SEMICOLON) {
+		return nil
+	}
+	p.nextToken()
+	post := p.parseStatement()
+	if !p.expectPeek(lexer.RPAREN) {
+		return nil
+	}
+	if !p.expectPeek(lexer.LBRACE) {
+		return nil
+	}
+	return &ast.ForStmt{
+		Init:      init,
+		Condition: cond,
+		Post:      post,
+		Body:      p.parseBlockStmt(),
+	}
 }

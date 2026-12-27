@@ -133,3 +133,10 @@ type CallExpr struct {
 	Function string
 	Args     []Expression
 }
+
+type ForStmt struct {
+	Init      Statement
+	Condition Expression
+	Post      Statement
+	Body      *BlockStmt
+}

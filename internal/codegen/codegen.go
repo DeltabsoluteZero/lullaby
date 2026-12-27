@@ -252,6 +252,35 @@ func (g *Generator) emitStmt(buf *strings.Builder, stmt ast.Statement) error {
 		}
 		buf.WriteString("\n")
 
+	case *ast.ForStmt:
+		buf.WriteString(g.indent() + "{\n")
+		g.depth++
+		if s.Init != nil {
+			if err := g.emitStmt(buf, s.Init); err != nil {
+				return err
+			}
+		}
+		condC, _, err := g.emitExpr(s.Condition)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%swhile (%s) {\n", g.indent(), stripOuterParens(condC))
+		g.depth++
+		for _, inner := range s.Body.Statements {
+			if err := g.emitStmt(buf, inner); err != nil {
+				return err
+			}
+		}
+		if s.Post != nil {
+			if err := g.emitStmt(buf, s.Post); err != nil {
+				return err
+			}
+		}
+		g.depth--
+		buf.WriteString(g.indent() + "}\n")
+		g.depth--
+		buf.WriteString(g.indent() + "}\n")
+
 	case *ast.WhileStmt:
 		condC, _, err := g.emitExpr(s.Condition)
 		if err != nil {
