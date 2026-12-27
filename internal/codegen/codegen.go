@@ -356,6 +356,23 @@ func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
 		return fmt.Sprintf("%s[%s]", leftC, idxC), "int", nil
 
 	case *ast.CallExpr:
+		if e.Function == "read_file" && len(e.Args) == 1 {
+			ac, _, err := g.emitExpr(e.Args[0])
+			if err != nil { return "", "", err }
+			return fmt.Sprintf("ly_read_file(%s)", ac), "str", nil
+		}
+		if e.Function == "write_file" && len(e.Args) == 2 {
+			pC, _, err := g.emitExpr(e.Args[0])
+			if err != nil { return "", "", err }
+			cC, _, err := g.emitExpr(e.Args[1])
+			if err != nil { return "", "", err }
+			return fmt.Sprintf("ly_write_file(%s, %s)", pC, cC), "int", nil
+		}
+		if e.Function == "int_to_str" && len(e.Args) == 1 {
+			ac, _, err := g.emitExpr(e.Args[0])
+			if err != nil { return "", "", err }
+			return fmt.Sprintf("ly_int_to_str(%s)", ac), "str", nil
+		}
 		if e.Function == "len" && len(e.Args) == 1 {
 			if id, ok := e.Args[0].(*ast.IdentExpr); ok && g.vars[id.Value] == "arr" {
 				return id.Value + "_len", "int", nil
