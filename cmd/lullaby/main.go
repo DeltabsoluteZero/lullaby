@@ -102,8 +102,8 @@ func main() {
 	if len(os.Args) < 3 {
 		fmt.Println("usage:")
 		fmt.Println("  lullaby repl")
-		fmt.Println("  lullaby run <file.ly> [clang-flags...]")
-		fmt.Println("  lullaby build <file.ly> [-o output] [clang-flags...]")
+		fmt.Println("  lullaby run <file.lly> [clang-flags...]")
+		fmt.Println("  lullaby build <file.lly> [-o output] [clang-flags...]")
 		os.Exit(1)
 	}
 

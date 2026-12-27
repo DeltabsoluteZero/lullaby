@@ -1,8 +1,8 @@
-# Lullaby (`.ly`) & LullabyWM
+# Lullaby (`.lly`) & LullabyWM
 
 **Lullaby** is a fast, natively compiled programming language written in Go that transpiles to C (`clang -O2`), featuring C FFI, structs, arrays, file I/O, and an interactive REPL.
 
-**LullabyWM** (`wm.ly`) is a lightweight master-stack X11 tiling window manager written in Lullaby.
+**LullabyWM** (`wm.lly`) is a lightweight master-stack X11 tiling window manager written in Lullaby.
 
 ---
 
@@ -33,10 +33,10 @@ go install https://github.com```
 lullaby repl
 
 # Compile and run immediately
-lullaby run hello.ly
+lullaby run hello.lly
 
 # Build a standalone native executable (forwarding any clang/linker flags)
-lullaby build wm.ly -o wm -I. -lX11
+lullaby build wm.lly -o wm -I. -lX11
 ```
 
 ---
