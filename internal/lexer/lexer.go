@@ -17,9 +17,12 @@ const (
 	MINUS    TokenType = "-"
 	ASTERISK TokenType = "*"
 	SLASH    TokenType = "/"
+	PERCENT  TokenType = "%"
 	BANG     TokenType = "!"
 	LT       TokenType = "<"
 	GT       TokenType = ">"
+	LTE      TokenType = "<="
+	GTE      TokenType = ">="
 	EQ       TokenType = "=="
 	NOT_EQ   TokenType = "!="
 	AND      TokenType = "&&"
@@ -145,10 +148,22 @@ func (l *Lexer) NextToken() Token {
 		tok = newToken(ASTERISK, l.ch, l.line)
 	case '/':
 		tok = newToken(SLASH, l.ch, l.line)
+	case '%':
+		tok = newToken(PERCENT, l.ch, l.line)
 	case '<':
-		tok = newToken(LT, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: LTE, Literal: "<=", Line: l.line}
+		} else {
+			tok = newToken(LT, l.ch, l.line)
+		}
 	case '>':
-		tok = newToken(GT, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: GTE, Literal: ">=", Line: l.line}
+		} else {
+			tok = newToken(GT, l.ch, l.line)
+		}
 	case ',':
 		tok = newToken(COMMA, l.ch, l.line)
 	case ';':
