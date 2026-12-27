@@ -14,28 +14,36 @@
 - **Functions & Typed Parameters:** `fn greet(name: str, count) { ... return 0; }`
 - **Structs:** `struct Box { x, y, w, h }`, `let b = Box { x: 0, y: 0, w: 800, h: 600 };`, `b.w = 1024;`
 - **Arrays:** `let a = [10, 20, 30];`, `a[1] = 99;`, `len(a)`
-- **File I/O & Helpers:** `read_file(path)`, `write_file(path, text)`, `int_to_str(n)`
+- **Operators:** `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `>`, `<=`, `>=`, `&&`, `||`, `!`
+- **File I/O & Helpers:** `read_file(path)`, `write_file(path, text)`, `int_to_str(n)`, `len(str)`
 - **C Interop:** `import_c "<math.h>";` and `extern fn pow(base, exp);` with linker flags forwarded to `clang`
 
 ---
 
 ## Installation
 
-Requires Go (`>= 1.21`) and `clang` (or `gcc`):
+Requires Go (`>= 1.27.5`) and `clang` (or `gcc`):
 
 ```bash
-go install https://github.com```
+git clone https://github.com/DeltabsoluteZero/lullaby.git
+cd lullaby
+go install ./cmd/lullaby
+```
 
 ## CLI Usage
 
 ```bash
-# Start interactive REPL
+# Start interactive REPL (compiles with -O0 for fast turnaround)
 lullaby repl
 
-# Compile and run immediately
-lullaby run hello.lly
+# Scaffold a new Lullaby file
+lullaby init hello.lly
 
-# Build a standalone native executable (forwarding any clang/linker flags)
+# Compile and run immediately (add --fast for -O0 compilation)
+lullaby run hello.lly
+lullaby run hello.lly --fast
+
+# Build a standalone native executable (auto-detects clang, gcc, or cc)
 lullaby build wm.lly -o wm -I. -lX11
 ```
 

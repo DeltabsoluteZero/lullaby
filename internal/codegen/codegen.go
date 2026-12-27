@@ -59,7 +59,7 @@ func Generate(prog *ast.Program) (string, error) {
 	out.WriteString("#include <stdint.h>\n")
 	out.WriteString("#include <stdlib.h>\n")
 	out.WriteString("#include <string.h>\n")
-	out.WriteString("#include <unistd.h>\n")
+	out.WriteString("#ifndef _WIN32\n#include <unistd.h>\n#endif\n")
 	out.WriteString(g.headers.String())
 	out.WriteString("\n")
 	out.WriteString("static const char* ly_str_concat(const char* a, const char* b) {\n")
@@ -68,6 +68,33 @@ func Generate(prog *ast.Program) (string, error) {
 	out.WriteString("    memcpy(res, a, la);\n")
 	out.WriteString("    memcpy(res + la, b, lb + 1);\n")
 	out.WriteString("    return res;\n")
+	out.WriteString("}\n\n")
+	out.WriteString("static const char* ly_int_to_str(int64_t n) {\n")
+	out.WriteString("    char* buf = (char*)malloc(32);\n")
+	out.WriteString("    snprintf(buf, 32, \"%lld\", (long long)n);\n")
+	out.WriteString("    return buf;\n")
+	out.WriteString("}\n\n")
+	out.WriteString("static const char* ly_read_file(const char* path) {\n")
+	out.WriteString("    FILE* f = fopen(path, \"rb\");\n")
+	out.WriteString("    if (!f) return \"\";\n")
+	out.WriteString("    fseek(f, 0, SEEK_END);\n")
+	out.WriteString("    long sz = ftell(f);\n")
+	out.WriteString("    fseek(f, 0, SEEK_SET);\n")
+	out.WriteString("    if (sz < 0) { fclose(f); return \"\"; }\n")
+	out.WriteString("    char* buf = (char*)malloc((size_t)sz + 1);\n")
+	out.WriteString("    if (!buf) { fclose(f); return \"\"; }\n")
+	out.WriteString("    size_t n = fread(buf, 1, (size_t)sz, f);\n")
+	out.WriteString("    buf[n] = '\\0';\n")
+	out.WriteString("    fclose(f);\n")
+	out.WriteString("    return buf;\n")
+	out.WriteString("}\n\n")
+	out.WriteString("static int64_t ly_write_file(const char* path, const char* text) {\n")
+	out.WriteString("    FILE* f = fopen(path, \"wb\");\n")
+	out.WriteString("    if (!f) return 0;\n")
+	out.WriteString("    size_t len = strlen(text);\n")
+	out.WriteString("    size_t written = fwrite(text, 1, len, f);\n")
+	out.WriteString("    fclose(f);\n")
+	out.WriteString("    return written == len ? 1 : 0;\n")
 	out.WriteString("}\n\n")
 	out.WriteString(g.types.String())
 	out.WriteString(g.funcs.String())
@@ -377,6 +404,13 @@ func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
 			if id, ok := e.Args[0].(*ast.IdentExpr); ok && g.vars[id.Value] == "arr" {
 				return id.Value + "_len", "int", nil
 			}
+			ac, at, err := g.emitExpr(e.Args[0])
+			if err != nil {
+				return "", "", err
+			}
+			if at == "str" {
+				return fmt.Sprintf("((int64_t)strlen(%s))", ac), "int", nil
+			}
 		}
 		var argsC []string
 		for _, arg := range e.Args {
@@ -406,6 +440,9 @@ func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
 		}
 		if lType == "str" && rType == "str" && e.Operator == "+" {
 			return fmt.Sprintf("ly_str_concat(%s, %s)", left, right), "str", nil
+		}
+		if lType == "str" && rType == "str" && (e.Operator == "==" || e.Operator == "!=") {
+			return fmt.Sprintf("(strcmp(%s, %s) %s 0)", left, right, e.Operator), "int", nil
 		}
 		if lType != rType {
 			return "", "", fmt.Errorf("type mismatch: cannot apply %s to %s and %s", e.Operator, lType, rType)
