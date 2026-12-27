@@ -22,6 +22,8 @@ const (
 	GT       TokenType = ">"
 	EQ       TokenType = "=="
 	NOT_EQ   TokenType = "!="
+	AND      TokenType = "&&"
+	OR       TokenType = "||"
 
 	COMMA     TokenType = ","
 	SEMICOLON TokenType = ";"
@@ -120,6 +122,20 @@ func (l *Lexer) NextToken() Token {
 			tok = Token{Type: NOT_EQ, Literal: string(ch) + string(l.ch), Line: l.line}
 		} else {
 			tok = newToken(BANG, l.ch, l.line)
+		}
+	case '&':
+		if l.peekChar() == '&' {
+			l.readChar()
+			tok = Token{Type: AND, Literal: "&&", Line: l.line}
+		} else {
+			tok = newToken(ILLEGAL, l.ch, l.line)
+		}
+	case '|':
+		if l.peekChar() == '|' {
+			l.readChar()
+			tok = Token{Type: OR, Literal: "||", Line: l.line}
+		} else {
+			tok = newToken(ILLEGAL, l.ch, l.line)
 		}
 	case '+':
 		tok = newToken(PLUS, l.ch, l.line)

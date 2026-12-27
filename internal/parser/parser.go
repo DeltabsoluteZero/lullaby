@@ -11,6 +11,7 @@ import (
 const (
 	_ int = iota
 	LOWEST
+	LOGICAL     // && or ||
 	EQUALS      // == or !=
 	LESSGREATER // > or <
 	SUM         // + or -
@@ -21,6 +22,8 @@ const (
 )
 
 var precedences = map[lexer.TokenType]int{
+	lexer.AND:      LOGICAL,
+	lexer.OR:       LOGICAL,
 	lexer.EQ:       EQUALS,
 	lexer.NOT_EQ:   EQUALS,
 	lexer.LT:       LESSGREATER,
