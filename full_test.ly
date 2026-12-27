@@ -1,7 +1,7 @@
 import_c "<math.h>";
 extern fn pow(base, exp);
 
-let nums =;
+let nums = [10, 20, 30, 40];
 nums[2] = 99;
 
 let i = 0;
