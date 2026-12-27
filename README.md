@@ -19,6 +19,13 @@
 
 ---
 
+## Installation
+
+Requires Go (`>= 1.21`) and `clang` (or `gcc`):
+
+```bash
+go install https://github.com```
+
 ## CLI Usage
 
 ```bash
