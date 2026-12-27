@@ -1,0 +1,304 @@
+package codegen
+
+import (
+	"fmt"
+	"strings"
+
+	"lullaby/internal/ast"
+)
+
+type Generator struct {
+	headers strings.Builder
+	funcs   strings.Builder
+	main    strings.Builder
+	vars    map[string]string // "int", "str", "arr"
+	depth   int
+}
+
+func Generate(prog *ast.Program) (string, error) {
+	g := &Generator{
+		vars:  make(map[string]string),
+		depth: 1,
+	}
+
+	var mainStmts []ast.Statement
+	for _, stmt := range prog.Statements {
+		switch s := stmt.(type) {
+		case *ast.ImportCStmt:
+			if strings.HasPrefix(s.Header, "<") {
+				fmt.Fprintf(&g.headers, "#include %s\n", s.Header)
+			} else {
+				fmt.Fprintf(&g.headers, "#include %q\n", s.Header)
+			}
+		case *ast.ExternFnStmt:
+			fmt.Fprintf(&g.funcs, "// extern %s\n", s.Name)
+		case *ast.FnStmt:
+			if err := g.emitFn(s); err != nil {
+				return "", err
+			}
+		default:
+			mainStmts = append(mainStmts, stmt)
+		}
+	}
+
+	g.vars = make(map[string]string)
+	g.depth = 1
+	for _, stmt := range mainStmts {
+		if err := g.emitStmt(&g.main, stmt); err != nil {
+			return "", err
+		}
+	}
+
+	var out strings.Builder
+	out.WriteString("#include <stdio.h>\n")
+	out.WriteString("#include <stdint.h>\n")
+	out.WriteString("#include <stdlib.h>\n")
+	out.WriteString("#include <unistd.h>\n")
+	out.WriteString(g.headers.String())
+	out.WriteString("\n")
+	out.WriteString(g.funcs.String())
+	out.WriteString("int main(void) {\n")
+	out.WriteString(g.main.String())
+	out.WriteString("    return 0;\n}\n")
+	return out.String(), nil
+}
+
+func (g *Generator) indent() string {
+	return strings.Repeat("    ", g.depth)
+}
+
+func stripOuterParens(s string) string {
+	if len(s) >= 2 && s[0] == '(' && s[len(s)-1] == ')' {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func (g *Generator) emitFn(s *ast.FnStmt) error {
+	savedVars := g.vars
+	g.vars = make(map[string]string)
+
+	var params []string
+	for _, p := range s.Params {
+		g.vars[p] = "int"
+		params = append(params, "int64_t "+p)
+	}
+	paramList := "void"
+	if len(params) > 0 {
+		paramList = strings.Join(params, ", ")
+	}
+
+	fmt.Fprintf(&g.funcs, "int64_t %s(%s) {\n", s.Name, paramList)
+	g.depth = 1
+	for _, inner := range s.Body.Statements {
+		if err := g.emitStmt(&g.funcs, inner); err != nil {
+			return err
+		}
+	}
+	g.funcs.WriteString("    return 0;\n}\n\n")
+
+	g.vars = savedVars
+	return nil
+}
+
+func (g *Generator) emitStmt(buf *strings.Builder, stmt ast.Statement) error {
+	switch s := stmt.(type) {
+	case *ast.LetStmt:
+		if arr, ok := s.Value.(*ast.ArrayExpr); ok {
+			g.vars[s.Name] = "arr"
+			var elems []string
+			for _, el := range arr.Elements {
+				ec, _, err := g.emitExpr(el)
+				if err != nil {
+					return err
+				}
+				elems = append(elems, ec)
+			}
+			fmt.Fprintf(buf, "%sint64_t %s[] = {%s};\n", g.indent(), s.Name, strings.Join(elems, ", "))
+			fmt.Fprintf(buf, "%sint64_t %s_len = %d;\n", g.indent(), s.Name, len(elems))
+			return nil
+		}
+
+		exprC, typ, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		g.vars[s.Name] = typ
+		cType := "int64_t"
+		if typ == "str" {
+			cType = "const char*"
+		}
+		fmt.Fprintf(buf, "%s%s %s = %s;\n", g.indent(), cType, s.Name, exprC)
+
+	case *ast.AssignStmt:
+		expectedType, ok := g.vars[s.Name]
+		if !ok {
+			return fmt.Errorf("cannot assign to undefined variable: %s", s.Name)
+		}
+		exprC, typ, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		if expectedType != typ {
+			return fmt.Errorf("type mismatch assigning %s to %s (%s)", typ, s.Name, expectedType)
+		}
+		fmt.Fprintf(buf, "%s%s = %s;\n", g.indent(), s.Name, exprC)
+
+	case *ast.IndexAssignStmt:
+		if g.vars[s.Name] != "arr" {
+			return fmt.Errorf("%s is not an array", s.Name)
+		}
+		idxC, _, err := g.emitExpr(s.Index)
+		if err != nil {
+			return err
+		}
+		valC, _, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%s%s[%s] = %s;\n", g.indent(), s.Name, idxC, valC)
+
+	case *ast.PrintStmt:
+		exprC, typ, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		if typ == "str" {
+			fmt.Fprintf(buf, "%sprintf(\"%%s\\n\", %s);\n", g.indent(), exprC)
+		} else {
+			fmt.Fprintf(buf, "%sprintf(\"%%lld\\n\", (long long)(%s));\n", g.indent(), exprC)
+		}
+
+	case *ast.ReturnStmt:
+		exprC, _, err := g.emitExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%sreturn %s;\n", g.indent(), exprC)
+
+	case *ast.ExprStmt:
+		exprC, _, err := g.emitExpr(s.Expr)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%s%s;\n", g.indent(), exprC)
+
+	case *ast.IfStmt:
+		condC, _, err := g.emitExpr(s.Condition)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%sif (%s) {\n", g.indent(), stripOuterParens(condC))
+		g.depth++
+		for _, inner := range s.Consequence.Statements {
+			if err := g.emitStmt(buf, inner); err != nil {
+				return err
+			}
+		}
+		g.depth--
+		fmt.Fprintf(buf, "%s}", g.indent())
+
+		if s.Alternative != nil {
+			buf.WriteString(" else {\n")
+			g.depth++
+			for _, inner := range s.Alternative.Statements {
+				if err := g.emitStmt(buf, inner); err != nil {
+					return err
+				}
+			}
+			g.depth--
+			fmt.Fprintf(buf, "%s}", g.indent())
+		}
+		buf.WriteString("\n")
+
+	case *ast.WhileStmt:
+		condC, _, err := g.emitExpr(s.Condition)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(buf, "%swhile (%s) {\n", g.indent(), stripOuterParens(condC))
+		g.depth++
+		for _, inner := range s.Body.Statements {
+			if err := g.emitStmt(buf, inner); err != nil {
+				return err
+			}
+		}
+		g.depth--
+		fmt.Fprintf(buf, "%s}\n", g.indent())
+
+	default:
+		return fmt.Errorf("unsupported statement: %T", stmt)
+	}
+	return nil
+}
+
+func (g *Generator) emitExpr(expr ast.Expression) (string, string, error) {
+	switch e := expr.(type) {
+	case *ast.IntExpr:
+		return fmt.Sprintf("%d", e.Value), "int", nil
+
+	case *ast.StringExpr:
+		return fmt.Sprintf("%q", e.Value), "str", nil
+
+	case *ast.IdentExpr:
+		typ, ok := g.vars[e.Value]
+		if !ok {
+			return "", "", fmt.Errorf("undefined variable: %s", e.Value)
+		}
+		return e.Value, typ, nil
+
+	case *ast.IndexExpr:
+		leftC, lType, err := g.emitExpr(e.Left)
+		if err != nil {
+			return "", "", err
+		}
+		if lType != "arr" {
+			return "", "", fmt.Errorf("cannot index non-array %s", leftC)
+		}
+		idxC, _, err := g.emitExpr(e.Index)
+		if err != nil {
+			return "", "", err
+		}
+		return fmt.Sprintf("%s[%s]", leftC, idxC), "int", nil
+
+	case *ast.CallExpr:
+		if e.Function == "len" && len(e.Args) == 1 {
+			if id, ok := e.Args[0].(*ast.IdentExpr); ok && g.vars[id.Value] == "arr" {
+				return id.Value + "_len", "int", nil
+			}
+		}
+		var argsC []string
+		for _, arg := range e.Args {
+			ac, _, err := g.emitExpr(arg)
+			if err != nil {
+				return "", "", err
+			}
+			argsC = append(argsC, ac)
+		}
+		return fmt.Sprintf("%s(%s)", e.Function, strings.Join(argsC, ", ")), "int", nil
+
+	case *ast.PrefixExpr:
+		right, typ, err := g.emitExpr(e.Right)
+		if err != nil {
+			return "", "", err
+		}
+		return fmt.Sprintf("(%s%s)", e.Operator, right), typ, nil
+
+	case *ast.InfixExpr:
+		left, lType, err := g.emitExpr(e.Left)
+		if err != nil {
+			return "", "", err
+		}
+		right, rType, err := g.emitExpr(e.Right)
+		if err != nil {
+			return "", "", err
+		}
+		if lType != rType {
+			return "", "", fmt.Errorf("type mismatch: cannot apply %s to %s and %s", e.Operator, lType, rType)
+		}
+		return fmt.Sprintf("(%s %s %s)", left, e.Operator, right), "int", nil
+
+	default:
+		return "", "", fmt.Errorf("unsupported expression: %T", expr)
+	}
+}

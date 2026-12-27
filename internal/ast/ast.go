@@ -1,0 +1,104 @@
+package ast
+
+type Node interface{}
+type Statement interface{ Node }
+type Expression interface{ Node }
+
+type Program struct {
+	Statements []Statement
+}
+
+type LetStmt struct {
+	Name  string
+	Value Expression
+}
+
+type PrintStmt struct {
+	Value Expression
+}
+
+type BlockStmt struct {
+	Statements []Statement
+}
+
+type IfStmt struct {
+	Condition   Expression
+	Consequence *BlockStmt
+	Alternative *BlockStmt // optional else block
+}
+
+type IdentExpr struct {
+	Value string
+}
+
+type IntExpr struct {
+	Value int64
+}
+
+type StringExpr struct {
+	Value string
+}
+
+type PrefixExpr struct {
+	Operator string
+	Right    Expression
+}
+
+type InfixExpr struct {
+	Left     Expression
+	Operator string
+	Right    Expression
+}
+
+type AssignStmt struct {
+	Name  string
+	Value Expression
+}
+
+type WhileStmt struct {
+	Condition Expression
+	Body      *BlockStmt
+}
+
+type FnStmt struct {
+	Name   string
+	Params []string
+	Body   *BlockStmt
+}
+
+type ExternFnStmt struct {
+	Name   string
+	Params []string
+}
+
+type ReturnStmt struct {
+	Value Expression
+}
+
+type ExprStmt struct {
+	Expr Expression
+}
+
+type CallExpr struct {
+	Function string
+	Args     []Expression
+}
+
+type ImportCStmt struct {
+	Header string
+}
+
+type ArrayExpr struct {
+	Elements []Expression
+}
+
+type IndexExpr struct {
+	Left  Expression
+	Index Expression
+}
+
+type IndexAssignStmt struct {
+	Name  string
+	Index Expression
+	Value Expression
+}
