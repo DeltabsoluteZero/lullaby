@@ -12,13 +12,19 @@ const (
 	INT    TokenType = "INT"
 	STRING TokenType = "STRING"
 
-	ASSIGN   TokenType = "="
-	PLUS     TokenType = "+"
-	MINUS    TokenType = "-"
-	ASTERISK TokenType = "*"
-	SLASH    TokenType = "/"
-	PERCENT  TokenType = "%"
-	BANG     TokenType = "!"
+	ASSIGN     TokenType = "="
+	PLUS       TokenType = "+"
+	MINUS      TokenType = "-"
+	ASTERISK   TokenType = "*"
+	SLASH      TokenType = "/"
+	PERCENT    TokenType = "%"
+	PLUS_EQ    TokenType = "+="
+	MINUS_EQ   TokenType = "-="
+	STAR_EQ    TokenType = "*="
+	SLASH_EQ   TokenType = "/="
+	PERCENT_EQ TokenType = "%="
+	ARROW      TokenType = "->"
+	BANG       TokenType = "!"
 	LT       TokenType = "<"
 	GT       TokenType = ">"
 	LTE      TokenType = "<="
@@ -50,6 +56,10 @@ const (
 	IMPORT_C TokenType = "IMPORT_C"
 	STRUCT   TokenType = "STRUCT"
 	FOR      TokenType = "FOR"
+	TRUE     TokenType = "TRUE"
+	FALSE    TokenType = "FALSE"
+	BREAK    TokenType = "BREAK"
+	CONTINUE TokenType = "CONTINUE"
 )
 
 type Token struct {
@@ -70,6 +80,10 @@ var keywords = map[string]TokenType{
 	"import_c": IMPORT_C,
 	"struct":   STRUCT,
 	"for":      FOR,
+	"true":     TRUE,
+	"false":    FALSE,
+	"break":    BREAK,
+	"continue": CONTINUE,
 }
 
 type Lexer struct {
@@ -141,15 +155,43 @@ func (l *Lexer) NextToken() Token {
 			tok = newToken(ILLEGAL, l.ch, l.line)
 		}
 	case '+':
-		tok = newToken(PLUS, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: PLUS_EQ, Literal: "+=", Line: l.line}
+		} else {
+			tok = newToken(PLUS, l.ch, l.line)
+		}
 	case '-':
-		tok = newToken(MINUS, l.ch, l.line)
+		if l.peekChar() == '>' {
+			l.readChar()
+			tok = Token{Type: ARROW, Literal: "->", Line: l.line}
+		} else if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: MINUS_EQ, Literal: "-=", Line: l.line}
+		} else {
+			tok = newToken(MINUS, l.ch, l.line)
+		}
 	case '*':
-		tok = newToken(ASTERISK, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: STAR_EQ, Literal: "*=", Line: l.line}
+		} else {
+			tok = newToken(ASTERISK, l.ch, l.line)
+		}
 	case '/':
-		tok = newToken(SLASH, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: SLASH_EQ, Literal: "/=", Line: l.line}
+		} else {
+			tok = newToken(SLASH, l.ch, l.line)
+		}
 	case '%':
-		tok = newToken(PERCENT, l.ch, l.line)
+		if l.peekChar() == '=' {
+			l.readChar()
+			tok = Token{Type: PERCENT_EQ, Literal: "%=", Line: l.line}
+		} else {
+			tok = newToken(PERCENT, l.ch, l.line)
+		}
 	case '<':
 		if l.peekChar() == '=' {
 			l.readChar()
