@@ -2,7 +2,7 @@
 
 **Lullaby** is a fast, natively compiled programming language written in Go that transpiles to C (`clang -O2`), featuring C FFI, structs, arrays, file I/O, and an interactive REPL.
 
-**LullabyWM** (`wm.lly`) is a lightweight master-stack X11 tiling window manager written in Lullaby.
+**LullabyWM** (`wm.lly`) is a lightweight X11 window manager written in Lullaby combining **Hyprland aesthetics** (dwindle BSP tiling, inner/outer gaps, animated transitions, floating pill top bar, Catppuccin Mocha accents) with **KDE Plasma usability** (clickable `[Apps]` launcher, taskbar window buttons with titles, clickable close `[x]`, floating mode, and `Alt+Drag` move/resize).
 
 ---
 
@@ -66,16 +66,40 @@ sh benchmarks/run_bench.sh
 
 ---
 
-## LullabyWM v3 Keybindings
+## LullabyWM v4 (Hyprland × KDE)
 
-Configure gaps and master split ratio in `lullabywm.conf` (`gap=10`, `ratio=60`).
+Configure gaps, layout, borders, animations, and commands in `lullabywm.conf`:
 
-| Shortcut | Action |
+```ini
+gap_in=8
+gap_out=12
+ratio=58
+layout=0                 # 0=Dwindle (BSP), 1=Master-Stack, 2=Monocle
+border_width=2
+border_active=0x89DCEB   # Catppuccin Sky
+border_inactive=0x313244
+anim=1                   # 1=cubic ease-out transitions, 0=instant
+bar_height=34
+bar_pad=6
+term=aterm
+launcher=rofi -show drun
+```
+
+### Keyboard & Mouse Controls
+
+| Shortcut / Action | Description |
 | :--- | :--- |
-| `Alt + Enter` | Spawn terminal (`aterm`) |
-| `Alt + Q` | Close focused window |
-| `Alt + J` / `Alt + K` | Cycle focus across visible windows |
-| `Alt + Space` | Swap focused window into master pane |
-| `Alt + H` / `Alt + L` | Shrink / expand master split width (`25%`–`80%`) |
-| `Alt + 1..4` | Switch to workspace 1–4 |
+| `Alt + Enter` | Spawn terminal (`term`) |
+| `Alt + D` or click `[Apps]` | Launch app menu (`launcher`) |
+| `Alt + Q` or click `[x]` | Close focused window |
+| `Alt + J` / `Alt + K` | Cycle focus forward / backward |
+| `Alt + Space` | Swap focused tiled window into master pane |
+| `Alt + T` or click `DWN`/`MST`/`MON` | Cycle layout (Dwindle BSP → Master-Stack → Monocle) |
+| `Alt + F` | Toggle fullscreen (hides bar & borders) |
+| `Alt + V` | Toggle floating mode on focused window |
+| `Alt + Left-Drag` / `Alt + Right-Drag` | Move / resize window (auto-floats tiled windows) |
+| `Alt + H` / `Alt + L` | Shrink / expand split ratio (`25%`–`80%`) |
+| `Alt + R` | Reload `lullabywm.conf` live |
+| `Alt + 1..4` or click workspace pill | Switch to workspace 1–4 |
 | `Alt + Shift + 1..4` | Move focused window to workspace 1–4 |
+| Click taskbar window button | Focus and raise that window |

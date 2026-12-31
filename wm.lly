@@ -5,64 +5,113 @@ extern fn wm_screen_h();
 extern fn wm_bar_height();
 extern fn wm_cur_ws();
 extern fn wm_focused();
+extern fn wm_get_layout();
+extern fn wm_is_fullscreen();
 extern fn wm_ws_count(ws);
+extern fn wm_ws_tiled_count(ws);
 extern fn wm_ws_client_idx(k);
+extern fn wm_ws_tiled_idx(k);
+extern fn wm_is_floating(idx);
 extern fn wm_get_client(idx);
+extern fn wm_cycle_layout();
+extern fn wm_toggle_fullscreen();
+extern fn wm_toggle_floating();
 extern fn wm_switch_ws(ws);
 extern fn wm_move_to_ws(ws);
 extern fn wm_focus_next();
+extern fn wm_focus_prev();
 extern fn wm_swap_master();
 extern fn wm_next_event();
 extern fn wm_place(win, x, y, w, h, focused);
+extern fn wm_style_floating(idx, focused);
 extern fn wm_draw_bar(status: str);
+extern fn wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout);
+extern fn wm_set_cmds(term: str, launcher: str);
 extern fn wm_parse_cfg_int(text: str, key: str, fallback);
+extern fn wm_parse_cfg_hex(text: str, key: str, fallback);
+extern fn wm_parse_cfg_str(text: str, key: str, fallback: str) -> str;
 extern fn wm_spawn_term();
+extern fn wm_spawn_launcher();
 extern fn wm_kill_focused();
 
 fn update_bar(ratio) {
     let ws = wm_cur_ws();
     let count = wm_ws_count(ws);
-    let status = "LullabyWM v3  |  Windows: " + int_to_str(count) + "  |  Split: " + int_to_str(ratio) + "%";
+    let status = int_to_str(count) + "w | " + int_to_str(ratio) + "%";
     wm_draw_bar(status);
     return 0;
 }
 
-fn relayout(sw, sh, bar_h, gap, ratio) {
+fn restyle_floating(foc) {
     let ws = wm_cur_ws();
-    let n = wm_ws_count(ws);
-    update_bar(ratio);
-
-    if (n == 0) {
-        return 0;
+    let total = wm_ws_count(ws);
+    for (let i = 0; i < total; i += 1) {
+        let idx = wm_ws_client_idx(i);
+        if (wm_is_floating(idx) == 1) {
+            let is_foc = 0;
+            if (idx == foc) {
+                is_foc = 1;
+            }
+            wm_style_floating(idx, is_foc);
+        }
     }
+    return 0;
+}
 
-    let foc = wm_focused();
-    let usable_y = bar_h + gap;
-    let usable_h = sh - bar_h - (gap * 2);
+// Hyprland-inspired Dwindle (BSP) iterative split layout
+fn layout_dwindle(n, ux, uy, uw, uh, gap_in, ratio, foc) {
+    let rx = ux;
+    let ry = uy;
+    let rw = uw;
+    let rh = uh;
 
-    if (n == 1) {
-        let idx0 = wm_ws_client_idx(0);
-        wm_place(wm_get_client(idx0), gap, usable_y, sw - (gap * 2), usable_h, 1);
-        return 0;
+    for (let i = 0; i < n; i += 1) {
+        let c_idx = wm_ws_tiled_idx(i);
+        let is_foc = 0;
+        if (c_idx == foc) {
+            is_foc = 1;
+        }
+        if (i == n - 1) {
+            wm_place(wm_get_client(c_idx), rx, ry, rw, rh, is_foc);
+            break;
+        }
+        if (i % 2 == 0) {
+            // Vertical split (left / right)
+            let left_w = ((rw - gap_in) * ratio) / 100;
+            let right_w = rw - gap_in - left_w;
+            wm_place(wm_get_client(c_idx), rx, ry, left_w, rh, is_foc);
+            rx += left_w + gap_in;
+            rw = right_w;
+        } else {
+            // Horizontal split (top / bottom)
+            let top_h = ((rh - gap_in) * ratio) / 100;
+            let bot_h = rh - gap_in - top_h;
+            wm_place(wm_get_client(c_idx), rx, ry, rw, top_h, is_foc);
+            ry += top_h + gap_in;
+            rh = bot_h;
+        }
     }
+    return 0;
+}
 
-    let master_w = ((sw - (gap * 3)) * ratio) / 100;
-    let stack_w  = (sw - (gap * 3)) - master_w;
-    let stack_x  = master_w + (gap * 2);
+// Classic Master-Stack layout
+fn layout_master_stack(n, ux, uy, uw, uh, gap_in, ratio, foc) {
+    let master_w = ((uw - gap_in) * ratio) / 100;
+    let stack_w = uw - gap_in - master_w;
+    let stack_x = ux + master_w + gap_in;
 
-    let m_idx = wm_ws_client_idx(0);
+    let m_idx = wm_ws_tiled_idx(0);
     let m_foc = 0;
     if (m_idx == foc) {
         m_foc = 1;
     }
-    wm_place(wm_get_client(m_idx), gap, usable_y, master_w, usable_h, m_foc);
+    wm_place(wm_get_client(m_idx), ux, uy, master_w, uh, m_foc);
 
     let stack_n = n - 1;
-    let each_h = (usable_h - (gap * (stack_n - 1))) / stack_n;
-
-    for (let i = 0; i < stack_n; i = i + 1) {
-        let c_idx = wm_ws_client_idx(i + 1);
-        let y = usable_y + (i * (each_h + gap));
+    let each_h = (uh - (gap_in * (stack_n - 1))) / stack_n;
+    for (let i = 0; i < stack_n; i += 1) {
+        let c_idx = wm_ws_tiled_idx(i + 1);
+        let y = uy + (i * (each_h + gap_in));
         let is_foc = 0;
         if (c_idx == foc) {
             is_foc = 1;
@@ -72,55 +121,147 @@ fn relayout(sw, sh, bar_h, gap, ratio) {
     return 0;
 }
 
-// Load config file using Lullaby's native read_file()!
-let cfg = read_file("lullabywm.conf");
-let gap   = wm_parse_cfg_int(cfg, "gap", 8);
-let ratio = wm_parse_cfg_int(cfg, "ratio", 60);
+// Monocle layout (every tiled window fills the workspace; focused raised on top)
+fn layout_monocle(n, ux, uy, uw, uh, foc) {
+    for (let i = 0; i < n; i += 1) {
+        let c_idx = wm_ws_tiled_idx(i);
+        let is_foc = 0;
+        if (c_idx == foc) {
+            is_foc = 1;
+        }
+        wm_place(wm_get_client(c_idx), ux, uy, uw, uh, is_foc);
+    }
+    return 0;
+}
 
-print "Starting LullabyWM v3 (Workspaces + LullabyBar + Config)...";
+fn relayout(sw, sh, gap_in, gap_out, ratio) {
+    let bar_h = wm_bar_height();
+    let foc = wm_focused();
+    let ws = wm_cur_ws();
+    let tiled_n = wm_ws_tiled_count(ws);
+    let layout = wm_get_layout();
+
+    if (wm_is_fullscreen() == 1) {
+        if (foc >= 0) {
+            wm_place(wm_get_client(foc), 0, 0, sw, sh, 1);
+        }
+        return 0;
+    }
+
+    update_bar(ratio);
+
+    let ux = gap_out;
+    let uy = bar_h + gap_out;
+    let uw = sw - (gap_out * 2);
+    let uh = sh - bar_h - (gap_out * 2);
+
+    if (tiled_n == 1) {
+        let idx0 = wm_ws_tiled_idx(0);
+        let f0 = 0;
+        if (idx0 == foc) {
+            f0 = 1;
+        }
+        wm_place(wm_get_client(idx0), ux, uy, uw, uh, f0);
+    } else if (tiled_n > 1) {
+        if (layout == 0) {
+            layout_dwindle(tiled_n, ux, uy, uw, uh, gap_in, ratio, foc);
+        } else if (layout == 1) {
+            layout_master_stack(tiled_n, ux, uy, uw, uh, gap_in, ratio, foc);
+        } else {
+            layout_monocle(tiled_n, ux, uy, uw, uh, foc);
+        }
+    }
+
+    restyle_floating(foc);
+    return 0;
+}
+
+fn apply_config(cfg: str) {
+    let bar_h = wm_parse_cfg_int(cfg, "bar_height", 34);
+    let bar_pad = wm_parse_cfg_int(cfg, "bar_pad", 6);
+    let border_w = wm_parse_cfg_int(cfg, "border_width", 2);
+    let col_act = wm_parse_cfg_hex(cfg, "border_active", 9034987);
+    let col_inact = wm_parse_cfg_hex(cfg, "border_inactive", 3224132);
+    let anim = wm_parse_cfg_int(cfg, "anim", 1);
+    let layout = wm_parse_cfg_int(cfg, "layout", 0);
+    let term = wm_parse_cfg_str(cfg, "term", "aterm");
+    let launcher = wm_parse_cfg_str(cfg, "launcher", "rofi -show drun");
+
+    wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout);
+    wm_set_cmds(term, launcher);
+    return 0;
+}
+
+let cfg = read_file("lullabywm.conf");
+let base_gap = wm_parse_cfg_int(cfg, "gap", 8);
+let gap_in = wm_parse_cfg_int(cfg, "gap_in", base_gap);
+let gap_out = wm_parse_cfg_int(cfg, "gap_out", 12);
+let ratio = wm_parse_cfg_int(cfg, "ratio", 58);
+
+print "Starting LullabyWM v4 (Hyprland x KDE)...";
 if (wm_init() == 0) {
     print "Failed to open DISPLAY=:0";
     return 1;
 }
 
+apply_config(cfg);
 let sw = wm_screen_w();
 let sh = wm_screen_h();
-let bar_h = wm_bar_height();
 update_bar(ratio);
 
-while (1 == 1) {
+while (true) {
     let ev = wm_next_event();
-    if (ev == 1) {
-        relayout(sw, sh, bar_h, gap, ratio);
-    } else if (ev == 2) {
-        relayout(sw, sh, bar_h, gap, ratio);
+    if (ev == 1 || ev == 2 || ev == 35 || ev == 36) {
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 37) {
+        update_bar(ratio);
     } else if (ev == 3) {
         wm_spawn_term();
     } else if (ev == 4) {
         wm_kill_focused();
     } else if (ev == 5) {
         wm_focus_next();
-        relayout(sw, sh, bar_h, gap, ratio);
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 6) {
+        wm_focus_prev();
+        relayout(sw, sh, gap_in, gap_out, ratio);
     } else if (ev == 7) {
         if (ratio > 25) {
-            ratio = ratio - 5;
-            relayout(sw, sh, bar_h, gap, ratio);
+            ratio -= 5;
+            relayout(sw, sh, gap_in, gap_out, ratio);
         }
     } else if (ev == 8) {
         if (ratio < 80) {
-            ratio = ratio + 5;
-            relayout(sw, sh, bar_h, gap, ratio);
+            ratio += 5;
+            relayout(sw, sh, gap_in, gap_out, ratio);
         }
     } else if (ev == 9) {
         wm_swap_master();
-        relayout(sw, sh, bar_h, gap, ratio);
-    } else if (ev >= 10) {
-        if (ev <= 13) {
-            wm_switch_ws(ev - 10);
-            relayout(sw, sh, bar_h, gap, ratio);
-        } else if (ev >= 20) {
-            wm_move_to_ws(ev - 20);
-            relayout(sw, sh, bar_h, gap, ratio);
-        }
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 30) {
+        wm_cycle_layout();
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 31) {
+        wm_toggle_fullscreen();
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 32) {
+        wm_toggle_floating();
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 33) {
+        wm_spawn_launcher();
+    } else if (ev == 34) {
+        cfg = read_file("lullabywm.conf");
+        base_gap = wm_parse_cfg_int(cfg, "gap", 8);
+        gap_in = wm_parse_cfg_int(cfg, "gap_in", base_gap);
+        gap_out = wm_parse_cfg_int(cfg, "gap_out", 12);
+        ratio = wm_parse_cfg_int(cfg, "ratio", 58);
+        apply_config(cfg);
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev >= 10 && ev <= 13) {
+        wm_switch_ws(ev - 10);
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev >= 20 && ev <= 23) {
+        wm_move_to_ws(ev - 20);
+        relayout(sw, sh, gap_in, gap_out, ratio);
     }
 }
