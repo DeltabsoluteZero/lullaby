@@ -1,4 +1,4 @@
-name: WM Screenshot Test
+name: WM Screenshot & Video Test
 
 on:
   push:
@@ -24,85 +24,112 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Install X11, Xvfb, xterm, feh, xdotool, and ImageMagick
+      - name: Install X11, Xvfb, xterm, feh, xdotool, ffmpeg, ImageMagick, and fastfetch
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang libx11-dev xvfb xterm feh xdotool imagemagick x11-utils x11-xserver-utils fonts-dejavu-core
+            clang libx11-dev libxext-dev xvfb xterm feh xdotool imagemagick ffmpeg \
+            x11-utils x11-xserver-utils fonts-dejavu-core curl ca-certificates
+          if apt-cache show fastfetch >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends fastfetch
+          else
+            curl -fsSL https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb -o /tmp/fastfetch.deb
+            sudo dpkg -i /tmp/fastfetch.deb || sudo apt-get install -f -y
+            rm -f /tmp/fastfetch.deb
+          fi
+          fastfetch --version || true
 
       - name: Build lullaby and LullabyWM v4
         run: |
           go build -o lullaby ./cmd/lullaby
-          ./lullaby build wm.lly -o wm -I. -lX11
+          ./lullaby build wm.lly -o wm -I. -lX11 -lXext
           test -x ./wm
 
-      - name: Launch Xvfb + LullabyWM v4 and capture screenshots
+      - name: Record LullabyWM v4 video & capture screenshots (curved, sharp, fastfetch)
         run: |
           set -euo pipefail
           export DISPLAY=:99
 
           Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
           XVFB_PID=$!
-          trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
+          trap 'kill $FFMPEG_PID $WM_PID $XVFB_PID 2>/dev/null || true' EXIT
           sleep 1
 
-          # Build a sleek Catppuccin Mocha wallpaper and apply with feh
-          xsetroot -solid "#1e1e2e"
+          # Set a dark Catppuccin backdrop so curved window corners pop!
+          xsetroot -solid "#11111b"
           convert -size 1280x720 gradient:'#24273a-#11111b' \
-            -fill '#3b3f6b' -draw 'circle 220,170 220,440' \
-            -fill '#4b306a' -draw 'circle 1060,550 1060,840' \
+            -fill '#3b3f6b' -draw 'circle 200,140 200,400' \
+            -fill '#4b306a' -draw 'circle 1080,580 1080,860' \
             -blur 0x65 "$RUNNER_TEMP/wall.png" || true
           if [ -f "$RUNNER_TEMP/wall.png" ]; then
-            feh --no-fehbg --bg-fill "$RUNNER_TEMP/wall.png" || echo "feh failed"
+            feh --no-fehbg --bg-fill "$RUNNER_TEMP/wall.png" || true
             xrefresh || true
           fi
 
           # Start LullabyWM v4
-          LY_DEBUG=1 stdbuf -oL -eL ./wm >"$RUNNER_TEMP/wm.log" 2>&1 &
+          ./wm >"$RUNNER_TEMP/wm.log" 2>&1 &
           WM_PID=$!
           sleep 1
-          kill -0 $WM_PID || { echo "WM EXITED EARLY:"; cat "$RUNNER_TEMP/wm.log"; exit 1; }
-
-          # Launch 3 styled xterm windows with readable content & titles
-          xterm -T "Terminal" -class "Alacritty" -bg "#1e1e2e" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 11 \
-            -e bash -c 'printf "\033[1;36m  LullabyWM v4\033[0m  (Hyprland x KDE)\n\n  \033[32m$\033[0m lullaby run examples/fib.lly --release\n  0\n  1\n  1\n  2\n  3\n  5\n  8\n\n  \033[32m$\033[0m _\n"; sleep 60' >"$RUNNER_TEMP/x1.log" 2>&1 &
-          sleep 0.7
-
-          xterm -T "wm.lly" -class "Code" -bg "#181825" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 11 \
-            -e bash -c 'printf "\033[1;35m// Dwindle BSP layout in Lullaby\033[0m\nfn layout_dwindle(n, ux, uy, uw, uh) {\n    for (let i = 0; i < n; i += 1) {\n        if (i %% 2 == 0) {\n            // left / right split\n        } else {\n            // top / bottom split\n        }\n    }\n    return 0;\n}\n"; sleep 60' >"$RUNNER_TEMP/x2.log" 2>&1 &
-          sleep 0.7
-
-          xterm -T "System" -class "Btop" -bg "#1e1e2e" -fg "#a6e3a1" -fa "DejaVu Sans Mono" -fs 11 \
-            -e bash -c 'printf "\033[1;34m[ LullabyWM Status ]\033[0m\n\n  Layout   : Dwindle BSP\n  Gaps     : in=8  out=12\n  Anim     : cubic ease-out\n  Bar      : floating pills\n  Controls : Alt+D Apps | Alt+V Float\n"; sleep 60' >"$RUNNER_TEMP/x3.log" 2>&1 &
-          sleep 1.5
-
-          echo "=== WM ALIVE? ==="
-          ps -p $WM_PID -o pid,stat,cmd || echo "WM DEAD"
-          echo "=== WM LOG ==="
-          cat "$RUNNER_TEMP/wm.log" || true
-          echo "=== XWININFO TREE ==="
-          xwininfo -root -tree || true
+          kill -0 $WM_PID || { cat "$RUNNER_TEMP/wm.log"; exit 1; }
 
           mkdir -p screenshots
-          # 1. Dwindle (BSP) default layout
-          import -window root screenshots/wm-dwindle.png
 
-          # 2. Switch to Master-Stack layout (Alt+T)
-          xdotool key Alt+t
-          sleep 1.0
-          import -window root screenshots/wm-master-stack.png
+          # Start real-time X11 video recording (30fps H.264 MP4)
+          ffmpeg -y -f x11grab -video_size 1280x720 -framerate 30 -i :99 \
+            -c:v libx264 -preset ultrafast -crf 24 -pix_fmt yuv420p -movflags +faststart \
+            screenshots/wm-demo.mp4 >"$RUNNER_TEMP/ffmpeg.log" 2>&1 &
+          FFMPEG_PID=$!
+          sleep 0.6
 
-          # 3. Toggle Floating mode on focused window (Alt+V)
-          xdotool key Alt+v
+          # 1. Open Terminal running real fastfetch!
+          xterm -T "fastfetch" -class "Alacritty" -bg "#1e1e2e" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 10 \
+            -e bash -c 'fastfetch --logo-color-1 blue --logo-color-2 magenta; printf "\n  \033[1;36mLullabyWM v4\033[0m — curved corners (Alt+C) | fastfetch live\n"; sleep 60' &
+          sleep 1.4
+
+          # 2. Open wm.lly preview
+          xterm -T "wm.lly" -class "Code" -bg "#181825" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 11 \
+            -e bash -c 'printf "\033[1;35m// LullabyWM v4 (Hyprland x KDE)\033[0m\nfn layout_dwindle(n, ux, uy, uw, uh) {\n    for (let i = 0; i < n; i += 1) {\n        if (i %% 2 == 0) {\n            // left / right split\n        } else {\n            // top / bottom split\n        }\n    }\n    return 0;\n}\n"; sleep 60' &
+          sleep 1.2
+
+          # 3. Open Status window
+          xterm -T "System" -class "Btop" -bg "#1e1e2e" -fg "#a6e3a1" -fa "DejaVu Sans Mono" -fs 11 \
+            -e bash -c 'printf "\033[1;34m[ LullabyWM v4 Controls ]\033[0m\n\n  Alt+T : Dwindle / Master / Monocle\n  Alt+C : Curved <-> Sharp corners\n  Alt+V : Toggle Floating mode\n  Alt+F : Fullscreen\n  Alt+D : App Launcher\n"; sleep 60' &
+          sleep 1.6
+
+          # Shot 1: Curved corners + Dwindle BSP + fastfetch
+          import -window root screenshots/wm-curved.png
           sleep 1.0
+
+          # Toggle SHARP corners (Alt+C)
+          xdotool key alt+c
+          sleep 1.2
+          import -window root screenshots/wm-sharp.png
+
+          # Switch to Master-Stack while sharp (Alt+T)
+          xdotool key alt+t
+          sleep 1.2
+
+          # Toggle back to CURVED corners (Alt+C)
+          xdotool key alt+c
+          sleep 1.2
+
+          # Toggle Floating mode (Alt+V)
+          xdotool key alt+v
+          sleep 1.2
           import -window root screenshots/wm-floating.png
 
-          echo "=== SCREENSHOTS ==="
+          # Toggle back to tiled (Alt+V) and stop recording cleanly
+          xdotool key alt+v
+          sleep 0.8
+          kill -INT $FFMPEG_PID 2>/dev/null || true
+          wait $FFMPEG_PID 2>/dev/null || true
+          FFMPEG_PID=""
+
           ls -lh screenshots/
 
-      - name: Upload WM screenshots
+      - name: Upload WM screenshots and video
         uses: actions/upload-artifact@v4
         with:
-          name: wm-screenshots
-          path: screenshots/*.png
+          name: wm-media
+          path: screenshots/*
           retention-days: 7

@@ -50,7 +50,7 @@ lullaby run hello.lly --fast
 lullaby run hello.lly --release
 
 # Build a standalone native executable (auto-detects clang, gcc, or cc; prefers tcc with --fast)
-lullaby build wm.lly -o wm -I. -lX11
+lullaby build wm.lly -o wm -I. -lX11 -lXext
 lullaby build app.lly --release -o app
 ```
 
@@ -76,6 +76,7 @@ gap_out=12
 ratio=58
 layout=0                 # 0=Dwindle (BSP), 1=Master-Stack, 2=Monocle
 border_width=2
+corner_radius=12         # 0=sharp corners, >0=curved corners (Alt+C toggles live)
 border_active=0x89DCEB   # Catppuccin Sky
 border_inactive=0x313244
 anim=1                   # 1=cubic ease-out transitions, 0=instant
@@ -95,6 +96,7 @@ launcher=rofi -show drun
 | `Alt + J` / `Alt + K` | Cycle focus forward / backward |
 | `Alt + Space` | Swap focused tiled window into master pane |
 | `Alt + T` or click `DWN`/`MST`/`MON` | Cycle layout (Dwindle BSP → Master-Stack → Monocle) |
+| `Alt + C` or click `CRV`/`SHP` | Toggle curved / sharp corners live (windows + bar) |
 | `Alt + F` | Toggle fullscreen (hides bar & borders) |
 | `Alt + V` | Toggle floating mode on focused window |
 | `Alt + Left-Drag` / `Alt + Right-Drag` | Move / resize window (auto-floats tiled windows) |

@@ -3,6 +3,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/shape.h>
 #include <X11/keysym.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +24,7 @@
 #define LY_ZONE_CLIENT   4
 #define LY_ZONE_CLOSE    5
 #define LY_ZONE_FLOAT    6
+#define LY_ZONE_CORNER   7
 
 typedef struct {
     int x;
@@ -56,6 +58,8 @@ static int64_t ly_layout = 0; /* 0=Dwindle (Hyprland BSP), 1=Master-Stack, 2=Mon
 static int64_t ly_bar_h = 34;
 static int64_t ly_bar_pad = 6;
 static int64_t ly_border_w = 2;
+static int64_t ly_corner_r = 12;
+static int64_t ly_saved_corner_r = 12;
 static unsigned long ly_col_bg       = 0x181825;
 static unsigned long ly_col_surface  = 0x313244;
 static unsigned long ly_col_overlay  = 0x45475A;
@@ -171,13 +175,72 @@ static void ly_spawn_bg(const char* cmd) {
     (void)system(buf);
 }
 
+static Pixmap ly_make_round_mask(Drawable ref, int w, int h, int r) {
+    if (w <= 0 || h <= 0) return None;
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    if (r < 0) r = 0;
+    Pixmap mask = XCreatePixmap(ly_dpy, ref, (unsigned int)w, (unsigned int)h, 1);
+    if (!mask) return None;
+    GC mgc = XCreateGC(ly_dpy, mask, 0, NULL);
+    XSetForeground(ly_dpy, mgc, 0);
+    XFillRectangle(ly_dpy, mask, mgc, 0, 0, (unsigned int)w, (unsigned int)h);
+    XSetForeground(ly_dpy, mgc, 1);
+    if (r == 0) {
+        XFillRectangle(ly_dpy, mask, mgc, 0, 0, (unsigned int)w, (unsigned int)h);
+    } else {
+        int d = r * 2;
+        XFillRectangle(ly_dpy, mask, mgc, r, 0, (unsigned int)(w - d), (unsigned int)h);
+        XFillRectangle(ly_dpy, mask, mgc, 0, r, (unsigned int)w, (unsigned int)(h - d));
+        XFillArc(ly_dpy, mask, mgc, 0, 0, (unsigned int)d, (unsigned int)d, 90 * 64, 90 * 64);
+        XFillArc(ly_dpy, mask, mgc, w - d, 0, (unsigned int)d, (unsigned int)d, 0, 90 * 64);
+        XFillArc(ly_dpy, mask, mgc, 0, h - d, (unsigned int)d, (unsigned int)d, 180 * 64, 90 * 64);
+        XFillArc(ly_dpy, mask, mgc, w - d, h - d, (unsigned int)d, (unsigned int)d, 270 * 64, 90 * 64);
+    }
+    XFreeGC(ly_dpy, mgc);
+    return mask;
+}
+
+static void ly_apply_window_shape(Window w, int inner_w, int inner_h, int bw, int r) {
+    if (!ly_dpy || w == None || inner_w <= 0 || inner_h <= 0) return;
+    if (r <= 0 || ly_fullscreen) {
+        XShapeCombineMask(ly_dpy, w, ShapeBounding, 0, 0, None, ShapeSet);
+        XShapeCombineMask(ly_dpy, w, ShapeClip, 0, 0, None, ShapeSet);
+        return;
+    }
+    int outer_w = inner_w + bw * 2;
+    int outer_h = inner_h + bw * 2;
+    Pixmap bmask = ly_make_round_mask(w, outer_w, outer_h, r);
+    if (bmask != None) {
+        XShapeCombineMask(ly_dpy, w, ShapeBounding, -bw, -bw, bmask, ShapeSet);
+        XFreePixmap(ly_dpy, bmask);
+    }
+    int inner_r = r - bw;
+    if (inner_r < 0) inner_r = 0;
+    Pixmap cmask = ly_make_round_mask(w, inner_w, inner_h, inner_r);
+    if (cmask != None) {
+        XShapeCombineMask(ly_dpy, w, ShapeClip, 0, 0, cmask, ShapeSet);
+        XFreePixmap(ly_dpy, cmask);
+    }
+}
+
+static void ly_shape_bar(void) {
+    if (!ly_dpy || !ly_bar) return;
+    int sw = DisplayWidth(ly_dpy, DefaultScreen(ly_dpy));
+    int bw = sw - (int)(ly_bar_pad * 2);
+    if (bw < 100) bw = sw;
+    int r = ly_corner_r > 0 ? (int)(ly_corner_r < 10 ? ly_corner_r : 10) : 0;
+    ly_apply_window_shape(ly_bar, bw, (int)ly_bar_h, 1, r);
+}
+
 int64_t wm_bar_height(void)  { return ly_fullscreen ? 0 : (ly_bar_h + ly_bar_pad); }
 int64_t wm_cur_ws(void)      { return ly_cur_ws; }
 int64_t wm_focused(void)     { return ly_focused; }
 int64_t wm_get_layout(void)  { return ly_layout; }
+int64_t wm_get_corner_r(void) { return ly_corner_r; }
 int64_t wm_is_fullscreen(void) { return ly_fullscreen; }
 
-void wm_set_theme(int64_t bar_h, int64_t bar_pad, int64_t border_w, int64_t col_act, int64_t col_inact, int64_t anim, int64_t layout) {
+void wm_set_theme(int64_t bar_h, int64_t bar_pad, int64_t border_w, int64_t col_act, int64_t col_inact, int64_t anim, int64_t layout, int64_t corner_r) {
     if (bar_h >= 24 && bar_h <= 56) ly_bar_h = bar_h;
     if (bar_pad >= 0 && bar_pad <= 24) ly_bar_pad = bar_pad;
     if (border_w >= 0 && border_w <= 8) ly_border_w = border_w;
@@ -185,12 +248,28 @@ void wm_set_theme(int64_t bar_h, int64_t bar_pad, int64_t border_w, int64_t col_
     if (col_inact > 0) ly_border_inact = (unsigned long)col_inact;
     ly_anim = anim ? 1 : 0;
     if (layout >= 0 && layout <= 2) ly_layout = layout;
+    if (corner_r >= 0 && corner_r <= 28) {
+        ly_corner_r = corner_r;
+        if (corner_r > 0) ly_saved_corner_r = corner_r;
+    }
     if (ly_dpy && ly_bar) {
         int sw = DisplayWidth(ly_dpy, DefaultScreen(ly_dpy));
         int bw = sw - (int)(ly_bar_pad * 2);
         if (bw < 100) bw = sw;
         XMoveResizeWindow(ly_dpy, ly_bar, (int)ly_bar_pad, (int)ly_bar_pad, (unsigned int)bw, (unsigned int)ly_bar_h);
+        ly_shape_bar();
     }
+}
+
+void wm_toggle_corners(void) {
+    if (ly_corner_r > 0) {
+        ly_saved_corner_r = ly_corner_r;
+        ly_corner_r = 0;
+    } else {
+        ly_corner_r = ly_saved_corner_r > 0 ? ly_saved_corner_r : 12;
+    }
+    ly_shape_bar();
+    XFlush(ly_dpy);
 }
 
 void wm_set_cmds(const char* term, const char* launcher) {
@@ -225,7 +304,7 @@ int64_t wm_init(void) {
 
     KeySym keys[] = {
         XK_Return, XK_q, XK_j, XK_k, XK_h, XK_l, XK_space,
-        XK_t, XK_f, XK_v, XK_d, XK_r,
+        XK_t, XK_f, XK_v, XK_d, XK_r, XK_c,
         XK_1, XK_2, XK_3, XK_4
     };
     int nkeys = (int)(sizeof(keys) / sizeof(keys[0]));
@@ -455,6 +534,7 @@ void wm_place(int64_t win, int64_t x, int64_t y, int64_t w, int64_t h, int64_t f
     }
 
     XMoveResizeWindow(ly_dpy, (Window)win, tx, ty, (unsigned int)tw, (unsigned int)th);
+    ly_apply_window_shape((Window)win, tw, th, bw, (int)ly_corner_r);
     if (idx >= 0) {
         ly_gx[idx] = tx;
         ly_gy[idx] = ty;
@@ -476,6 +556,9 @@ void wm_style_floating(int64_t idx, int64_t focused) {
     int bw = ly_fullscreen ? 0 : (int)ly_border_w;
     XSetWindowBorderWidth(ly_dpy, ly_clients[idx], (unsigned int)bw);
     XSetWindowBorder(ly_dpy, ly_clients[idx], focused ? ly_col_mauve : ly_border_inact);
+    if (ly_has_geom[idx]) {
+        ly_apply_window_shape(ly_clients[idx], ly_gw[idx], ly_gh[idx], bw, (int)ly_corner_r);
+    }
     XRaiseWindow(ly_dpy, ly_clients[idx]);
     if (focused) {
         XSetInputFocus(ly_dpy, ly_clients[idx], RevertToPointerRoot, CurrentTime);
@@ -512,11 +595,14 @@ void wm_draw_bar(const char* status_text) {
     XDrawLine(ly_dpy, ly_bar, ly_gc, 0, bh - 1, bw, bh - 1);
 
     int x = 8;
+    int pr = ly_corner_r > 0 ? 6 : 0;
+    int wr = ly_corner_r > 0 ? 10 : 0;
+    int rr = ly_corner_r > 0 ? 8 : 0;
 
     /* 1. KDE-style [ Apps ] launcher pill */
     int apps_w = 54;
-    ly_fill_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, 6, ly_col_surface);
-    ly_stroke_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, 6, ly_col_mauve);
+    ly_fill_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, pr, ly_col_surface);
+    ly_stroke_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, pr, ly_col_mauve);
     XSetForeground(ly_dpy, ly_gc, ly_col_mauve);
     XDrawString(ly_dpy, ly_bar, ly_gc, x + 15, ty, "Apps", 4);
     ly_add_zone(x, apps_w, LY_ZONE_APPS, 0);
@@ -529,9 +615,9 @@ void wm_draw_bar(const char* status_text) {
         int pw = act ? 32 : 24;
         unsigned long bg = act ? ly_col_blue : (occ ? ly_col_surface : ly_col_bg);
         unsigned long fg = act ? ly_col_bg : (occ ? ly_col_text : ly_col_subtext);
-        ly_fill_round_rect(ly_bar, ly_gc, x, py, pw, 22, 10, bg);
+        ly_fill_round_rect(ly_bar, ly_gc, x, py, pw, 22, wr, bg);
         if (!act && occ) {
-            ly_stroke_round_rect(ly_bar, ly_gc, x, py, pw, 22, 10, ly_col_overlay);
+            ly_stroke_round_rect(ly_bar, ly_gc, x, py, pw, 22, wr, ly_col_overlay);
         }
         char label[8];
         snprintf(label, sizeof(label), "%lld", (long long)(i + 1));
@@ -546,11 +632,20 @@ void wm_draw_bar(const char* status_text) {
     /* 3. Layout badge pill (click to cycle DWN / MST / MON) */
     const char* ltag = (ly_layout == 0) ? "DWN" : (ly_layout == 1 ? "MST" : "MON");
     int lw = 38;
-    ly_fill_round_rect(ly_bar, ly_gc, x, py, lw, 22, 6, ly_col_surface);
+    ly_fill_round_rect(ly_bar, ly_gc, x, py, lw, 22, pr, ly_col_surface);
     XSetForeground(ly_dpy, ly_gc, ly_col_cyan);
     XDrawString(ly_dpy, ly_bar, ly_gc, x + 10, ty, ltag, 3);
     ly_add_zone(x, lw, LY_ZONE_LAYOUT, 0);
-    x += lw + 10;
+    x += lw + 6;
+
+    /* 3b. Corner style badge pill (click or Alt+C to toggle CRV / SHP) */
+    const char* ctag = (ly_corner_r > 0) ? "CRV" : "SHP";
+    int cw = 38;
+    ly_fill_round_rect(ly_bar, ly_gc, x, py, cw, 22, pr, ly_col_surface);
+    XSetForeground(ly_dpy, ly_gc, ly_corner_r > 0 ? ly_col_green : ly_col_subtext);
+    XDrawString(ly_dpy, ly_bar, ly_gc, x + 10, ty, ctag, 3);
+    ly_add_zone(x, cw, LY_ZONE_CORNER, 0);
+    x += cw + 10;
 
     /* Compute right-side status pill width first so taskbar knows its space */
     time_t now = time(NULL);
@@ -577,13 +672,13 @@ void wm_draw_bar(const char* status_text) {
             if (ly_ws[i] != ly_cur_ws) continue;
             if (tx + btn_w > rpill_x - 8) break;
             int act = (i == ly_focused);
-            ly_fill_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, 6, act ? ly_col_surface : ly_col_bg);
+            ly_fill_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, pr, act ? ly_col_surface : ly_col_bg);
             if (act) {
                 /* Active KDE taskbar underline accent */
                 XSetForeground(ly_dpy, ly_gc, ly_floating[i] ? ly_col_mauve : ly_col_cyan);
                 XFillRectangle(ly_dpy, ly_bar, ly_gc, tx + 6, py + 20, (unsigned int)(btn_w - 12), 2);
             } else {
-                ly_stroke_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, 6, ly_col_surface);
+                ly_stroke_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, pr, ly_col_surface);
             }
             char title[64];
             ly_get_win_title(ly_clients[i], title, sizeof(title));
@@ -604,15 +699,15 @@ void wm_draw_bar(const char* status_text) {
 
     /* 5. Right-side status & clock pill */
     if (rpill_x > x) {
-        ly_fill_round_rect(ly_bar, ly_gc, rpill_x, py, rpill_w, 22, 8, ly_col_surface);
+        ly_fill_round_rect(ly_bar, ly_gc, rpill_x, py, rpill_w, 22, rr, ly_col_surface);
         XSetForeground(ly_dpy, ly_gc, ly_col_text);
         XDrawString(ly_dpy, ly_bar, ly_gc, rpill_x + 9, ty, right_buf, (int)strlen(right_buf));
     }
 
     /* 6. KDE-friendly clickable close [x] pill for focused window */
     if (close_w > 0) {
-        ly_fill_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, 6, ly_col_surface);
-        ly_stroke_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, 6, ly_col_red);
+        ly_fill_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, pr, ly_col_surface);
+        ly_stroke_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, pr, ly_col_red);
         XSetForeground(ly_dpy, ly_gc, ly_col_red);
         XDrawString(ly_dpy, ly_bar, ly_gc, close_x + 10, ty, "x", 1);
         ly_add_zone(close_x, close_w, LY_ZONE_CLOSE, 0);
@@ -693,6 +788,10 @@ static int64_t ly_handle_bar_click(int mx) {
             }
             if (z.kind == LY_ZONE_LAYOUT) {
                 wm_cycle_layout();
+                return 35;
+            }
+            if (z.kind == LY_ZONE_CORNER) {
+                wm_toggle_corners();
                 return 35;
             }
             if (z.kind == LY_ZONE_CLIENT) {
@@ -776,6 +875,7 @@ int64_t wm_next_event(void) {
             XResizeWindow(ly_dpy, ly_clients[ly_drag_idx], (unsigned int)nw, (unsigned int)nh);
             ly_gw[ly_drag_idx] = nw;
             ly_gh[ly_drag_idx] = nh;
+            ly_apply_window_shape(ly_clients[ly_drag_idx], nw, nh, ly_fullscreen ? 0 : (int)ly_border_w, (int)ly_corner_r);
         }
         ly_has_geom[ly_drag_idx] = 1;
         XFlush(ly_dpy);
@@ -854,6 +954,7 @@ int64_t wm_next_event(void) {
         if (sym == XK_v)      return 32;
         if (sym == XK_d)      return 33;
         if (sym == XK_r)      return 34;
+        if (sym == XK_c)      return 38;
         if (sym == XK_1) return shift ? 20 : 10;
         if (sym == XK_2) return shift ? 21 : 11;
         if (sym == XK_3) return shift ? 22 : 12;

@@ -21,7 +21,7 @@ jobs:
       - name: Install C compiler and X11 headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libx11-dev
+          sudo apt-get install -y clang libx11-dev libxext-dev
 
       - name: Check formatting (gofmt)
         run: |
@@ -50,5 +50,5 @@ jobs:
           ./lullaby init "$RUNNER_TEMP/lullaby_init_test.lly"
           test -s "$RUNNER_TEMP/lullaby_init_test.lly"
           ./lullaby run "$RUNNER_TEMP/lullaby_init_test.lly"
-          ./lullaby build wm.lly -o "$RUNNER_TEMP/lullaby-wm" -I. -lX11
+          ./lullaby build wm.lly -o "$RUNNER_TEMP/lullaby-wm" -I. -lX11 -lXext
           test -x "$RUNNER_TEMP/lullaby-wm"

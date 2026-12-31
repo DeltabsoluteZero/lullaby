@@ -14,6 +14,7 @@ extern fn wm_ws_tiled_idx(k);
 extern fn wm_is_floating(idx);
 extern fn wm_get_client(idx);
 extern fn wm_cycle_layout();
+extern fn wm_toggle_corners();
 extern fn wm_toggle_fullscreen();
 extern fn wm_toggle_floating();
 extern fn wm_switch_ws(ws);
@@ -25,7 +26,7 @@ extern fn wm_next_event();
 extern fn wm_place(win, x, y, w, h, focused);
 extern fn wm_style_floating(idx, focused);
 extern fn wm_draw_bar(status: str);
-extern fn wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout);
+extern fn wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout, corner_r);
 extern fn wm_set_cmds(term: str, launcher: str);
 extern fn wm_parse_cfg_int(text: str, key: str, fallback);
 extern fn wm_parse_cfg_hex(text: str, key: str, fallback);
@@ -180,6 +181,7 @@ fn apply_config(cfg: str) {
     let bar_h = wm_parse_cfg_int(cfg, "bar_height", 34);
     let bar_pad = wm_parse_cfg_int(cfg, "bar_pad", 6);
     let border_w = wm_parse_cfg_int(cfg, "border_width", 2);
+    let corner_r = wm_parse_cfg_int(cfg, "corner_radius", 12);
     let col_act = wm_parse_cfg_hex(cfg, "border_active", 9034987);
     let col_inact = wm_parse_cfg_hex(cfg, "border_inactive", 3224132);
     let anim = wm_parse_cfg_int(cfg, "anim", 1);
@@ -187,7 +189,7 @@ fn apply_config(cfg: str) {
     let term = wm_parse_cfg_str(cfg, "term", "aterm");
     let launcher = wm_parse_cfg_str(cfg, "launcher", "rofi -show drun");
 
-    wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout);
+    wm_set_theme(bar_h, bar_pad, border_w, col_act, col_inact, anim, layout, corner_r);
     wm_set_cmds(term, launcher);
     return 0;
 }
@@ -240,6 +242,9 @@ while (true) {
         relayout(sw, sh, gap_in, gap_out, ratio);
     } else if (ev == 30) {
         wm_cycle_layout();
+        relayout(sw, sh, gap_in, gap_out, ratio);
+    } else if (ev == 38) {
+        wm_toggle_corners();
         relayout(sw, sh, gap_in, gap_out, ratio);
     } else if (ev == 31) {
         wm_toggle_fullscreen();
