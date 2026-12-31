@@ -47,14 +47,14 @@ jobs:
           sleep 1
 
           # Build a sleek Catppuccin Mocha wallpaper and apply with feh
-          convert -size 1280x720 gradient:'#1e1e2e-#11111b' \
-            -fill '#2f3250' -draw 'circle 220,170 220,420' \
-            -fill '#30244a' -draw 'circle 1060,550 1060,820' \
+          xsetroot -solid "#1e1e2e"
+          convert -size 1280x720 gradient:'#24273a-#11111b' \
+            -fill '#3b3f6b' -draw 'circle 220,170 220,440' \
+            -fill '#4b306a' -draw 'circle 1060,550 1060,840' \
             -blur 0x65 "$RUNNER_TEMP/wall.png" || true
           if [ -f "$RUNNER_TEMP/wall.png" ]; then
-            feh --no-fehbg --bg-fill "$RUNNER_TEMP/wall.png" || xsetroot -solid "#181825"
-          else
-            xsetroot -solid "#181825"
+            feh --no-fehbg --bg-fill "$RUNNER_TEMP/wall.png" || echo "feh failed"
+            xrefresh || true
           fi
 
           # Start LullabyWM v4
@@ -76,16 +76,10 @@ jobs:
             -e bash -c 'printf "\033[1;34m[ LullabyWM Status ]\033[0m\n\n  Layout   : Dwindle BSP\n  Gaps     : in=8  out=12\n  Anim     : cubic ease-out\n  Bar      : floating pills\n  Controls : Alt+D Apps | Alt+V Float\n"; sleep 60' >"$RUNNER_TEMP/x3.log" 2>&1 &
           sleep 1.5
 
-          echo "=== EMIT-C MAIN TAIL ==="
-          ./lullaby emit-c wm.lly | tail -n 50 || true
           echo "=== WM ALIVE? ==="
           ps -p $WM_PID -o pid,stat,cmd || echo "WM DEAD"
           echo "=== WM LOG ==="
           cat "$RUNNER_TEMP/wm.log" || true
-          echo "=== WALLPAPER CHECK ==="
-          ls -lh "$RUNNER_TEMP/wall.png" || true
-          echo "=== XTERM LOGS ==="
-          cat "$RUNNER_TEMP/x1.log" "$RUNNER_TEMP/x2.log" "$RUNNER_TEMP/x3.log" || true
           echo "=== XWININFO TREE ==="
           xwininfo -root -tree || true
 

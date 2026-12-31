@@ -788,6 +788,21 @@ int64_t wm_next_event(void) {
         return 36;
     }
 
+    if (ly_ev.type == ConfigureRequest) {
+        XConfigureRequestEvent* ev = &ly_ev.xconfigurerequest;
+        XWindowChanges wc;
+        wc.x = ev->x;
+        wc.y = ev->y;
+        wc.width = ev->width;
+        wc.height = ev->height;
+        wc.border_width = ev->border_width;
+        wc.sibling = ev->above;
+        wc.stack_mode = ev->detail;
+        XConfigureWindow(ly_dpy, ev->window, (unsigned int)ev->value_mask, &wc);
+        XSync(ly_dpy, False);
+        return 0;
+    }
+
     if (ly_ev.type == MapRequest) {
         Window w = ly_ev.xmaprequest.window;
         if (w == ly_bar) return 0;
