@@ -24,11 +24,11 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Install X11, Xvfb, xterm, xdotool, and ImageMagick
+      - name: Install X11, Xvfb, xterm, feh, xdotool, and ImageMagick
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang libx11-dev xvfb xterm xdotool imagemagick x11-xserver-utils
+            clang libx11-dev xvfb xterm feh xdotool imagemagick x11-utils x11-xserver-utils fonts-dejavu-core
 
       - name: Build lullaby and LullabyWM v4
         run: |
@@ -41,54 +41,66 @@ jobs:
           set -euo pipefail
           export DISPLAY=:99
 
-          # Start headless 1280x720 X11 server
           Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >"$RUNNER_TEMP/xvfb.log" 2>&1 &
           XVFB_PID=$!
           trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
           sleep 1
 
-          # Create a Catppuccin Mocha gradient wallpaper and set it on root
+          # Build a sleek Catppuccin Mocha wallpaper and apply with feh
           convert -size 1280x720 gradient:'#1e1e2e-#11111b' \
-            -fill '#313244' -draw 'circle 240,180 240,420' \
-            -fill '#28223d' -draw 'circle 1040,540 1040,780' \
-            -blur 0x60 "$RUNNER_TEMP/wall.png"
-          display -window root "$RUNNER_TEMP/wall.png" || xsetroot -solid "#181825"
+            -fill '#2f3250' -draw 'circle 220,170 220,420' \
+            -fill '#30244a' -draw 'circle 1060,550 1060,820' \
+            -blur 0x65 "$RUNNER_TEMP/wall.png" || true
+          if [ -f "$RUNNER_TEMP/wall.png" ]; then
+            feh --no-fehbg --bg-fill "$RUNNER_TEMP/wall.png" || xsetroot -solid "#181825"
+          else
+            xsetroot -solid "#181825"
+          fi
 
           # Start LullabyWM v4
-          ./wm >"$RUNNER_TEMP/wm.log" 2>&1 &
+          stdbuf -oL -eL ./wm >"$RUNNER_TEMP/wm.log" 2>&1 &
           WM_PID=$!
           sleep 1
-          kill -0 $WM_PID || { cat "$RUNNER_TEMP/wm.log"; exit 1; }
+          kill -0 $WM_PID || { echo "WM EXITED EARLY:"; cat "$RUNNER_TEMP/wm.log"; exit 1; }
 
           # Launch 3 styled xterm windows with readable content & titles
-          xterm -T "Terminal" -class "Alacritty" -bg "#1e1e2e" -fg "#cdd6f4" -fa "Monospace" -fs 11 \
-            -e bash -c 'printf "\033[1;36m  LullabyWM v4\033[0m  (Hyprland x KDE)\n\n  \033[32m$\033[0m lullaby run examples/fib.lly --release\n  0\n  1\n  1\n  2\n  3\n  5\n  8\n\n  \033[32m$\033[0m _\n"; sleep 60' &
-          sleep 0.6
+          xterm -T "Terminal" -class "Alacritty" -bg "#1e1e2e" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 11 \
+            -e bash -c 'printf "\033[1;36m  LullabyWM v4\033[0m  (Hyprland x KDE)\n\n  \033[32m$\033[0m lullaby run examples/fib.lly --release\n  0\n  1\n  1\n  2\n  3\n  5\n  8\n\n  \033[32m$\033[0m _\n"; sleep 60' >"$RUNNER_TEMP/x1.log" 2>&1 &
+          sleep 0.7
 
-          xterm -T "wm.lly" -class "Code" -bg "#181825" -fg "#cdd6f4" -fa "Monospace" -fs 11 \
-            -e bash -c 'printf "\033[1;35m// Dwindle BSP layout in Lullaby\033[0m\nfn layout_dwindle(n, ux, uy, uw, uh) {\n    for (let i = 0; i < n; i += 1) {\n        if (i %% 2 == 0) {\n            // left / right split\n        } else {\n            // top / bottom split\n        }\n    }\n    return 0;\n}\n"; sleep 60' &
-          sleep 0.6
+          xterm -T "wm.lly" -class "Code" -bg "#181825" -fg "#cdd6f4" -fa "DejaVu Sans Mono" -fs 11 \
+            -e bash -c 'printf "\033[1;35m// Dwindle BSP layout in Lullaby\033[0m\nfn layout_dwindle(n, ux, uy, uw, uh) {\n    for (let i = 0; i < n; i += 1) {\n        if (i %% 2 == 0) {\n            // left / right split\n        } else {\n            // top / bottom split\n        }\n    }\n    return 0;\n}\n"; sleep 60' >"$RUNNER_TEMP/x2.log" 2>&1 &
+          sleep 0.7
 
-          xterm -T "System" -class "Btop" -bg "#1e1e2e" -fg "#a6e3a1" -fa "Monospace" -fs 11 \
-            -e bash -c 'printf "\033[1;34m[ LullabyWM Status ]\033[0m\n\n  Layout   : Dwindle BSP\n  Gaps     : in=8  out=12\n  Anim     : cubic ease-out\n  Bar      : floating pills\n  Controls : Alt+D Apps | Alt+V Float\n"; sleep 60' &
-          sleep 1.2
+          xterm -T "System" -class "Btop" -bg "#1e1e2e" -fg "#a6e3a1" -fa "DejaVu Sans Mono" -fs 11 \
+            -e bash -c 'printf "\033[1;34m[ LullabyWM Status ]\033[0m\n\n  Layout   : Dwindle BSP\n  Gaps     : in=8  out=12\n  Anim     : cubic ease-out\n  Bar      : floating pills\n  Controls : Alt+D Apps | Alt+V Float\n"; sleep 60' >"$RUNNER_TEMP/x3.log" 2>&1 &
+          sleep 1.5
+
+          echo "=== WM ALIVE? ==="
+          ps -p $WM_PID -o pid,stat,cmd || echo "WM DEAD"
+          echo "=== WM LOG ==="
+          cat "$RUNNER_TEMP/wm.log" || true
+          echo "=== XTERM LOGS ==="
+          cat "$RUNNER_TEMP/x1.log" "$RUNNER_TEMP/x2.log" "$RUNNER_TEMP/x3.log" || true
+          echo "=== XWININFO TREE ==="
+          xwininfo -root -tree || true
 
           mkdir -p screenshots
           # 1. Dwindle (BSP) default layout
           import -window root screenshots/wm-dwindle.png
 
           # 2. Switch to Master-Stack layout (Alt+T)
-          xdotool key alt+t
-          sleep 0.8
+          xdotool key Alt+t
+          sleep 1.0
           import -window root screenshots/wm-master-stack.png
 
           # 3. Toggle Floating mode on focused window (Alt+V)
-          xdotool key alt+v
-          sleep 0.8
+          xdotool key Alt+v
+          sleep 1.0
           import -window root screenshots/wm-floating.png
 
+          echo "=== SCREENSHOTS ==="
           ls -lh screenshots/
-          cat "$RUNNER_TEMP/wm.log" || true
 
       - name: Upload WM screenshots
         uses: actions/upload-artifact@v4

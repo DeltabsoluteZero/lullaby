@@ -198,7 +198,15 @@ void wm_set_cmds(const char* term, const char* launcher) {
     if (launcher && launcher[0]) snprintf(ly_launcher_cmd, sizeof(ly_launcher_cmd), "%s", launcher);
 }
 
+static int ly_xerror(Display* d, XErrorEvent* e) {
+    (void)d;
+    fprintf(stderr, "LullabyWM XError: req=%d minor=%d code=%d\n", e->request_code, e->minor_code, e->error_code);
+    fflush(stderr);
+    return 0;
+}
+
 int64_t wm_init(void) {
+    XSetErrorHandler(ly_xerror);
     ly_dpy = XOpenDisplay(NULL);
     if (!ly_dpy) return 0;
     ly_root = DefaultRootWindow(ly_dpy);
