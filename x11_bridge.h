@@ -723,6 +723,10 @@ static int64_t ly_handle_bar_click(int mx) {
  */
 int64_t wm_next_event(void) {
     XNextEvent(ly_dpy, &ly_ev);
+    if (getenv("LY_DEBUG")) {
+        fprintf(stderr, "LY_EV type=%d win=0x%lx sub=0x%lx\n", ly_ev.type, (unsigned long)ly_ev.xany.window, (unsigned long)ly_ev.xbutton.subwindow);
+        fflush(stderr);
+    }
 
     if (ly_ev.type == Expose && ly_ev.xexpose.window == ly_bar) {
         return 37;
