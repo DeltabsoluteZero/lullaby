@@ -507,8 +507,8 @@ void wm_draw_bar(const char* status_text) {
 
     /* 1. KDE-style [ Apps ] launcher pill */
     int apps_w = 54;
-    ly_fill_round_rect(ly_dpy, ly_gc, x, py, apps_w, 22, 6, ly_col_surface);
-    ly_stroke_round_rect(ly_dpy, ly_gc, x, py, apps_w, 22, 6, ly_col_mauve);
+    ly_fill_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, 6, ly_col_surface);
+    ly_stroke_round_rect(ly_bar, ly_gc, x, py, apps_w, 22, 6, ly_col_mauve);
     XSetForeground(ly_dpy, ly_gc, ly_col_mauve);
     XDrawString(ly_dpy, ly_bar, ly_gc, x + 15, ty, "Apps", 4);
     ly_add_zone(x, apps_w, LY_ZONE_APPS, 0);
@@ -521,9 +521,9 @@ void wm_draw_bar(const char* status_text) {
         int pw = act ? 32 : 24;
         unsigned long bg = act ? ly_col_blue : (occ ? ly_col_surface : ly_col_bg);
         unsigned long fg = act ? ly_col_bg : (occ ? ly_col_text : ly_col_subtext);
-        ly_fill_round_rect(ly_dpy, ly_gc, x, py, pw, 22, 10, bg);
+        ly_fill_round_rect(ly_bar, ly_gc, x, py, pw, 22, 10, bg);
         if (!act && occ) {
-            ly_stroke_round_rect(ly_dpy, ly_gc, x, py, pw, 22, 10, ly_col_overlay);
+            ly_stroke_round_rect(ly_bar, ly_gc, x, py, pw, 22, 10, ly_col_overlay);
         }
         char label[8];
         snprintf(label, sizeof(label), "%lld", (long long)(i + 1));
@@ -538,7 +538,7 @@ void wm_draw_bar(const char* status_text) {
     /* 3. Layout badge pill (click to cycle DWN / MST / MON) */
     const char* ltag = (ly_layout == 0) ? "DWN" : (ly_layout == 1 ? "MST" : "MON");
     int lw = 38;
-    ly_fill_round_rect(ly_dpy, ly_gc, x, py, lw, 22, 6, ly_col_surface);
+    ly_fill_round_rect(ly_bar, ly_gc, x, py, lw, 22, 6, ly_col_surface);
     XSetForeground(ly_dpy, ly_gc, ly_col_cyan);
     XDrawString(ly_dpy, ly_bar, ly_gc, x + 10, ty, ltag, 3);
     ly_add_zone(x, lw, LY_ZONE_LAYOUT, 0);
@@ -569,13 +569,13 @@ void wm_draw_bar(const char* status_text) {
             if (ly_ws[i] != ly_cur_ws) continue;
             if (tx + btn_w > rpill_x - 8) break;
             int act = (i == ly_focused);
-            ly_fill_round_rect(ly_dpy, ly_gc, tx, py, btn_w, 22, 6, act ? ly_col_surface : ly_col_bg);
+            ly_fill_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, 6, act ? ly_col_surface : ly_col_bg);
             if (act) {
                 /* Active KDE taskbar underline accent */
                 XSetForeground(ly_dpy, ly_gc, ly_floating[i] ? ly_col_mauve : ly_col_cyan);
                 XFillRectangle(ly_dpy, ly_bar, ly_gc, tx + 6, py + 20, (unsigned int)(btn_w - 12), 2);
             } else {
-                ly_stroke_round_rect(ly_dpy, ly_gc, tx, py, btn_w, 22, 6, ly_col_surface);
+                ly_stroke_round_rect(ly_bar, ly_gc, tx, py, btn_w, 22, 6, ly_col_surface);
             }
             char title[64];
             ly_get_win_title(ly_clients[i], title, sizeof(title));
@@ -596,15 +596,15 @@ void wm_draw_bar(const char* status_text) {
 
     /* 5. Right-side status & clock pill */
     if (rpill_x > x) {
-        ly_fill_round_rect(ly_dpy, ly_gc, rpill_x, py, rpill_w, 22, 8, ly_col_surface);
+        ly_fill_round_rect(ly_bar, ly_gc, rpill_x, py, rpill_w, 22, 8, ly_col_surface);
         XSetForeground(ly_dpy, ly_gc, ly_col_text);
         XDrawString(ly_dpy, ly_bar, ly_gc, rpill_x + 9, ty, right_buf, (int)strlen(right_buf));
     }
 
     /* 6. KDE-friendly clickable close [x] pill for focused window */
     if (close_w > 0) {
-        ly_fill_round_rect(ly_dpy, ly_gc, close_x, py, close_w, 22, 6, ly_col_surface);
-        ly_stroke_round_rect(ly_dpy, ly_gc, close_x, py, close_w, 22, 6, ly_col_red);
+        ly_fill_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, 6, ly_col_surface);
+        ly_stroke_round_rect(ly_bar, ly_gc, close_x, py, close_w, 22, 6, ly_col_red);
         XSetForeground(ly_dpy, ly_gc, ly_col_red);
         XDrawString(ly_dpy, ly_bar, ly_gc, close_x + 10, ty, "x", 1);
         ly_add_zone(close_x, close_w, LY_ZONE_CLOSE, 0);
